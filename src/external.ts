@@ -15,11 +15,27 @@ export function externalMedia(value:string):ExternalMedia|undefined{
  if(!video.test(id))return;return {provider:'youtube',url:'https://www.youtube.com/watch?v='+id,embed:'https://www.youtube.com/embed/'+id,title:'Enlace de YouTube'};
  }catch{/* invalid URL */}
 }
-export async function youtubeSearch(q:string,signal:AbortSignal,mode:MusicMode='song',pageToken?:string):Promise<MusicPage>{
+export const disabledMusicMessage=(reason:MusicPage['reason'])=>reason==='PROVIDER_DISABLED'?'Proveedor externo deshabilitado por configuración interna.':reason==='ACCESS_NOT_AUTHORIZED'?'Acceso al proveedor no acreditado; no se realizó ninguna consulta.':'Backend musical no disponible.';
+export class YoutubeSearchError extends Error{
+ constructor(message:string,public readonly code:string,public readonly status:number){super(message);}
+}
+export async function youtubeSearch(q:string,signal:AbortSignal,mode:MusicMode='song',pageToken?:string,ownerToken?:string):Promise<MusicPage>{
  const params=new URLSearchParams({q,mode,...(pageToken?{pageToken}:{})});
- const response=await fetch('/api/youtube-search?'+params,{signal,credentials:'omit',cache:'no-store'});
- if(response.status===404||(response.ok&&!response.headers.get('content-type')?.includes('application/json')))return {enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'BACKEND_UNAVAILABLE'};
+ let response:Response;
+ try{
+  // Preserve the current origin's deployment authentication; never forward owner credentials to redirects.
+  response=await fetch('/api/youtube-search?'+params,{signal,credentials:'same-origin',redirect:'manual',cache:'no-store',...(ownerToken?{headers:{Authorization:'Bearer '+ownerToken}}:{})});
+ }catch(e){
+  if(signal.aborted)throw e;
+  throw new YoutubeSearchError('No se pudo conectar con el servidor de Lanzo Music. Comprueba tu conexión y vuelve a abrir la aplicación; si usas un Preview protegido, verifica tu sesión de Vercel.','NETWORK_ERROR',0);
+ }
+ if(response.type==='opaqueredirect'||(response.status>=300&&response.status<400))throw new YoutubeSearchError('El servidor redirigió la consulta. Abre nuevamente este mismo sitio y verifica tu sesión de Vercel si es un Preview protegido.','BACKEND_REDIRECT',response.status);
+ const json=response.headers.get('content-type')?.includes('application/json');
+ if(!json&&(response.status===401||response.status===403))throw new YoutubeSearchError('El servidor rechazó el acceso (HTTP '+response.status+'). Si usas un Preview protegido, inicia sesión en Vercel en este mismo sitio.','BACKEND_ACCESS_DENIED',response.status);
+ if(response.status===404||(response.ok&&!json))return {enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'BACKEND_UNAVAILABLE'};
+ if(!json)throw new YoutubeSearchError('El servidor musical no respondió con los datos esperados (HTTP '+response.status+').','BACKEND_ERROR',response.status);
  const data=await response.json().catch(()=>null);
- if(!response.ok)throw Error(clean(record(data).error,'YouTube Music no disponible (HTTP '+response.status+').'));
+ if(signal.aborted)signal.throwIfAborted();
+ if(!response.ok)throw new YoutubeSearchError(clean(record(data).error,'YouTube Music no disponible (HTTP '+response.status+').'),clean(record(data).code,'BACKEND_ERROR'),response.status);
  return parseMusicPage(data);
 }

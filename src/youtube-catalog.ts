@@ -7,7 +7,7 @@ export interface MusicResult {
  artists:string[]; album:string|null; albumId:string|null; duration:number|null;
  artwork?:string; version:string; channel:string|null;
 }
-export interface MusicPage {enabled:boolean;items:MusicResult[];suggestions:string[];nextPageToken:string|null;reason?:'ACCESS_NOT_AUTHORIZED'|'BACKEND_UNAVAILABLE'}
+export interface MusicPage {enabled:boolean;items:MusicResult[];suggestions:string[];nextPageToken:string|null;reason?:'PROVIDER_DISABLED'|'ACCESS_NOT_AUTHORIZED'|'BACKEND_UNAVAILABLE'}
 export const validVideoId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{11}$/.test(v);
 export const validBrowseId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{8,160}$/.test(v);
 export const validPageToken=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v);
@@ -38,5 +38,5 @@ export function parseMusicResult(raw:unknown):MusicResult|undefined{
 }
 export function parseMusicPage(raw:unknown):MusicPage{
  const r=record(raw);if(typeof r.enabled!=='boolean'||!Array.isArray(r.items)||!Array.isArray(r.suggestions))throw Error('Respuesta de catálogo musical no válida.');
- return {enabled:r.enabled,items:r.enabled?array(r.items).flatMap(x=>{const v=parseMusicResult(x);return v?[v]:[];}):[],suggestions:r.enabled?names(r.suggestions).slice(0,5):[],nextPageToken:r.enabled&&validPageToken(r.nextPageToken)?r.nextPageToken:null,reason:r.reason==='ACCESS_NOT_AUTHORIZED'||r.reason==='BACKEND_UNAVAILABLE'?r.reason:undefined};
+ return {enabled:r.enabled,items:r.enabled?array(r.items).flatMap(x=>{const v=parseMusicResult(x);return v?[v]:[];}):[],suggestions:r.enabled?names(r.suggestions).slice(0,5):[],nextPageToken:r.enabled&&validPageToken(r.nextPageToken)?r.nextPageToken:null,reason:r.reason==='PROVIDER_DISABLED'||r.reason==='ACCESS_NOT_AUTHORIZED'||r.reason==='BACKEND_UNAVAILABLE'?r.reason:undefined};
 }

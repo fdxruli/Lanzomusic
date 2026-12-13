@@ -57,7 +57,7 @@ jobs:
           npx playwright install --with-deps chromium
           npm run e2e
       - name: LM-SEARCH-001 catalog evidence (authorized access only)
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && steps.build.outcome == 'success' }}
         env:
           LM_LIVE_CATALOG_TESTS: '1'
           INNERTUBE_ACCESS_AUTHORIZED: ${{ vars.INNERTUBE_ACCESS_AUTHORIZED }}
