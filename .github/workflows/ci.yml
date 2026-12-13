@@ -18,18 +18,15 @@ jobs:
           node-version: '22'
       - name: Pin npm resolver
         run: npm install --global npm@11.21.3 --ignore-scripts
-      - name: Generate lock if absent
-        run: |
-          if [ ! -f package-lock.json ]; then npm install --package-lock-only --ignore-scripts; fi
+      - name: Require committed lockfile
+        run: test -f package-lock.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: npm-lock
           path: package-lock.json
           if-no-files-found: error
-      - name: Lock integrity and transfer
-        run: |
-          sha256sum package-lock.json
-          sed 's/^/LOCKFILE_LINE:/' package-lock.json
+      - name: Lock integrity
+        run: sha256sum package-lock.json
       - name: Install reproducibly
         id: install
         run: npm ci

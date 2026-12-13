@@ -1,13 +1,12 @@
 # Lanzo Music · LM-CORE-002 · candidato v0.2.0
 
-Candidato de estabilización, **no aprobado para producción**. Monolito modular cliente, sin cuentas, backend ni telemetría. No contiene música de terceros ni secretos. No se pudo instalar npm ni generar un lockfile auténtico en el entorno de entrega; las versiones directas están fijadas, pero su resolución y compatibilidad conjunta aún requieren ejecución real.
+Candidato de estabilización, **no aprobado para producción**. Monolito modular cliente, sin cuentas, backend ni telemetría. No contiene música de terceros ni secretos. La rama de estabilización incluye lockfile auténtico generado en GitHub Actions. La entrega no está desplegada ni fusionada.
 
 ## Arranque y validación
 
 Node 22.12+ y npm 11.21.3 (fijado por CI). En la carpeta extraída, con acceso a registry.npmjs.org:
 
 ```sh
-npm install --package-lock-only
 npm ci
 npm audit
 npm run typecheck
@@ -19,7 +18,7 @@ npm run e2e
 npm run dev
 ```
 
-Revisar el resultado de `npm audit` y no ejecutar correcciones masivas automáticas. Versionar el `package-lock.json` generado realmente. No publicar si falla el build o los flujos críticos. Para ensayar Service Worker usar `npm run preview` después del build, no el servidor de desarrollo. HTTPS o localhost para OPFS y Service Worker.
+Revisar el resultado de `npm audit` y no ejecutar correcciones masivas automáticas. El lockfile está versionado; regenerarlo solo si cambian dependencias. No publicar si falla el build o los flujos críticos. Para ensayar Service Worker usar `npm run preview` después del build, no el servidor de desarrollo. HTTPS o localhost para OPFS y Service Worker.
 
 ## Proveedores
 
@@ -44,8 +43,8 @@ Cadence (MIT; Next.js, referencia conceptual de Audius y no cachear streaming), 
 
 ## Publicación
 
-Cuenta GitHub `fdxruli` confirmada; `fdxruli/lanzo-music` devolvió 404 y búsqueda sin coincidencias visibles. El conector no expone creación de repositorios. Crear repositorio privado vacío (sin inicializar README si se sube este proyecto), luego subir código con lockfile validado. Vercel cuenta accesible, proyecto `lanzo-music` 404. No se creó ni desplegó proyecto, ni se contrató servicio. Importar desde GitHub en Hobby **solo si** condiciones de uso personal y límites vigentes lo permiten. Framework Vite, build `npm run build`, salida `dist`. Configurar un dominio permanente `*.vercel.app` y evitar cambiar de origen. No habilitar funciones de pago. No se garantiza costo cero si se exceden límites; no se ha generado gasto por esta entrega.
+Repositorio público https://github.com/fdxruli/Lanzomusic. Línea base original LM-CORE-001 en main; correcciones LM-CORE-002 en rama independiente y PR #1. No hay conexión ni despliegue a Vercel o Supabase. No se ha elegido licencia de distribución. No fusionar hasta revisar evidencia y QA residual.
 
 ## Evidencias y QA
 
-Ver `VALIDACION.md` y `QA-MUSE.md`. La aceptación global queda **BLOCKED** por instalación y falta de pruebas en navegador. El proyecto no contiene un lockfile inventado ni un binario construido sin dependencias.
+Ver `VALIDACION.md` y `QA-MUSE.md`. La evidencia automatizada está en GitHub Actions. Las pruebas físicas de iOS, Bluetooth y pantalla bloqueada siguen pendientes; no se ha aprobado un despliegue.
