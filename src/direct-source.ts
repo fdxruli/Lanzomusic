@@ -3,7 +3,7 @@ import {clean,validIsrc,type Track} from './model';
 // Explicit grants are session-only. URLs and permission evidence never enter the library.
 export interface DirectGrant {track:Track;url:string;evidence:string;permission:'authorized-stream'}
 const grants=new Map<string,DirectGrant>();
-const services=['youtube.com','youtu.be','googlevideo.com','youtube-nocookie.com','ytimg.com','spotify.com','scdn.co','apple.com','mzstatic.com','audiomack.com','audiomack.io','soundcloud.com','sndcdn.com','deezer.com','dzcdn.net','tidal.com','audius.co','jamendo.com','amazon.com','amazonaws.com'];
+const services=['youtube.com','youtu.be','googlevideo.com','youtube-nocookie.com','ytimg.com','spotify.com','scdn.co','apple.com','mzstatic.com','audiomack.com','audiomack.io','soundcloud.com','sndcdn.com','deezer.com','dzcdn.net','tidal.com','audius.co','jamendo.com','amazon.com'];
 export function directUrl(input:string,origin:string):string|undefined{
  try{
   const u=new URL(input.trim(),origin),same=u.origin===new URL(origin).origin;

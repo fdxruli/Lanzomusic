@@ -39,7 +39,7 @@ export function resolveRecording(result:MusicResult,candidates:readonly SourceCa
  const local=proven.find(c=>c.localValid);
  if(local)return {kind:'local',track:{...local.track,localAvailable:true},identity:local.identity,permission:'Copia local; integridad comprobada al reproducir',capabilities:{stream:false,offline:true,download:false,background:true}};
  const remote=online?proven.find(c=>c.directAuthorized&&!!c.permissionEvidence):undefined;
- if(remote)return {kind:'remote',track:remote.track,identity:remote.identity,permission:remote.permissionEvidence!,capabilities:{stream:true,offline:false,download:false,background:false}};
+ if(remote)return {kind:'remote',track:{...remote.track,artwork:remote.track.artwork??result.artwork},identity:remote.identity,permission:remote.permissionEvidence!,capabilities:{stream:true,offline:false,download:false,background:false}};
  if(online&&validVideoId(result.id))return {kind:'external',reason:'Sin audio directo autorizado ni copia local con identidad acreditada. Alternativa externa sujeta a permisos.',capabilities:none};
  return {kind:'unavailable',reason:'No hay fuente reproducible disponible en esta conexión.',capabilities:none};
 }
