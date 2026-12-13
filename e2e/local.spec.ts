@@ -1,4 +1,44 @@
 import {test,expect} from '@playwright/test';
 import {Buffer} from 'node:buffer';
-function wav(){const frames=16000,b=Buffer.alloc(44+frames*2);b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(16000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(frames*2,40);for(let i=0;i<frames;i++)b.writeInt16LE(Math.round(2000*Math.sin(2*Math.PI*440*i/8000)),44+i*2);return b;}
+function wav(hz=440){const frames=16000,b=Buffer.alloc(44+frames*2);b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(16000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(frames*2,40);for(let i=0;i<frames;i++)b.writeInt16LE(Math.round(2000*Math.sin(2*Math.PI*hz*i/8000)),44+i*2);return b;}
 test('importación, persistencia, favorito, reproducción y offline',async({page,context})=>{await page.goto('/');await page.locator('input[type=file]').first().setInputFiles({name:'Tono QA.wav',mimeType:'audio/wav',buffer:wav()});await expect(page.getByRole('button',{name:'Reproducir Tono QA'})).toBeVisible();await page.getByRole('button',{name:'Favorito Tono QA'}).click();await expect(page.getByRole('button',{name:'Favorito Tono QA'})).toHaveAttribute('aria-pressed','true');await page.getByRole('button',{name:'Reproducir Tono QA'}).click();await expect(page.getByRole('button',{name:'Pausar',exact:true})).toBeVisible();await page.getByRole('button',{name:'Pausar',exact:true}).click();await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.reload();await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();await expect(page.getByRole('button',{name:'Reproducir Tono QA'})).toBeVisible();await context.setOffline(true);await page.reload();await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();await page.getByRole('button',{name:'Reproducir Tono QA'}).click();await expect(page.getByRole('button',{name:'Pausar',exact:true})).toBeVisible();});
+
+test('deduplicación, estado persistido y foco de diálogo',async({page})=>{
+ await page.goto('/');
+ const input=page.locator('input[type=file]').first();
+ await input.setInputFiles([{name:'Uno.wav',mimeType:'audio/wav',buffer:wav()},{name:'Duplicado.wav',mimeType:'audio/wav',buffer:wav()},{name:'Dos.wav',mimeType:'audio/wav',buffer:wav(660)}]);
+ await expect(page.locator('article.track')).toHaveCount(2);
+ await page.getByRole('button',{name:'Reproducir Uno',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Pausar',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Pausar',exact:true}).click();
+ await page.getByRole('button',{name:'Aleatorio',exact:true}).click();
+ await page.getByRole('button',{name:'Repetición: off',exact:true}).click();
+ const trigger=page.getByRole('button',{name:'Abrir reproducción completa'});
+ await trigger.click();
+ const dialog=page.getByRole('dialog',{name:'Reproducción completa'});
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('slider',{name:'Volumen'}).fill('0.35');
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ await expect(trigger).toBeFocused();
+ await expect.poll(async()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open('lanzo-music');req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result;const r=db.transaction('settings').objectStore('settings').get('player');r.onsuccess=()=>{resolve(r.result?.volume??-1);db.close();};r.onerror=()=>{db.close();reject(r.error);};};}))).toBe(0.35);
+ await page.reload();
+ await expect(page.getByRole('button',{name:'Aleatorio',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('button',{name:'Repetición: all',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Pausar',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Abrir reproducción completa'}).click();
+ await expect(page.getByRole('dialog').getByRole('slider',{name:'Volumen'})).toHaveValue('0.35');
+ await page.getByRole('button',{name:'Ver cola'}).click();
+ await expect(page.getByRole('dialog',{name:'Cola musical'}).locator('.queue-item')).toHaveCount(2);
+});
+test('restaurar dos veces conserva playlist e historial únicos',async({page})=>{
+ await page.goto('/');
+ const t={id:'local:backup',source:'local',remoteId:'backup',title:'Backup QA',artist:'QA',album:'',duration:2,full:false,downloadable:false};
+ const b=Buffer.from(JSON.stringify({version:1,tracks:[t],favorites:[],playlists:[{id:'qa-list',name:'Lista QA',tracks:[t.id]}],history:[{trackId:t.id,playedAt:123456789}]}));
+ for(let i=0;i<2;i++){await page.locator('input[type=file]').nth(1).setInputFiles({name:'backup.json',mimeType:'application/json',buffer:b});await expect(page.getByRole('status').filter({hasText:'Metadatos recuperados'})).toBeVisible();await page.getByRole('button',{name:'Cerrar aviso'}).click();}
+ await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Historial',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Reproducir Backup QA'})).toHaveCount(1);
+ await page.getByRole('button',{name:'Playlists',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Lista QA (1)',exact:true})).toHaveCount(1);
+});
