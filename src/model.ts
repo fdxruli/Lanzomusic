@@ -14,3 +14,16 @@ export function nextIndex(length:number,index:number,repeat:Repeat,shuffle:boole
 export const normalize=(s:string)=>s.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
 export const matches=(t:Track,q:string)=>normalize(q).trim().split(/\s+/).every(x=>normalize([t.title,t.artist,t.album].join(' ')).includes(x));
 export const formatTime=(n:number)=>`${Math.floor((Number.isFinite(n)?Math.max(0,n):0)/60)}:${String(Math.floor((Number.isFinite(n)?Math.max(0,n):0)%60)).padStart(2,'0')}`;
+
+export interface ShuffleCycle { past:number[]; cursor:number; remaining:number[] }
+export function shuffled(length:number,index:number,random=Math.random):ShuffleCycle {
+ const remaining=Array.from({length},(_,i)=>i).filter(i=>i!==index);
+ for(let i=remaining.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];}
+ return {past:index>=0?[index]:[],cursor:index>=0?0:-1,remaining};
+}
+export function stepShuffle(c:ShuffleCycle,length:number,repeat:Repeat,random=Math.random):{index:number;cycle:ShuffleCycle}{
+ if(c.cursor+1<c.past.length)return {index:c.past[c.cursor+1],cycle:{...c,cursor:c.cursor+1}};
+ if(!c.remaining.length){if(repeat!=='all'||!length)return {index:-1,cycle:c};const last=c.past[c.cursor]??-1;const fresh=shuffled(length,-1,random);if(length>1&&fresh.remaining[0]===last)[fresh.remaining[0],fresh.remaining[1]]=[fresh.remaining[1],fresh.remaining[0]];return stepShuffle({...fresh,past:c.past.slice(-1000),cursor:Math.min(c.past.length,1000)-1},length,'off',random);}
+ const [index,...remaining]=c.remaining;return {index,cycle:{past:[...c.past,index],cursor:c.past.length,remaining}};
+}
+export interface PlayerSnapshot {id:'player';queue:Track[];index:number;position:number;volume:number;shuffle:boolean;repeat:Repeat;cycle:ShuffleCycle}
