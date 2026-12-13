@@ -17,7 +17,7 @@ test('deduplicación, estado persistido y foco de diálogo',async({page})=>{
  await trigger.click();
  const dialog=page.getByRole('dialog',{name:'Reproducción completa'});
  await expect(dialog).toBeVisible();
- await dialog.getByRole('slider',{name:'Volumen'}).fill('0.35');
+ await dialog.getByRole('slider',{name:'Volumen'}).evaluate(el=>{const input=el as HTMLInputElement;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set?.call(input,'0.35');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));});
  await page.keyboard.press('Escape');
  await expect(dialog).toHaveCount(0);
  await expect(trigger).toBeFocused();
