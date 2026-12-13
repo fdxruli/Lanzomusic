@@ -4,12 +4,12 @@ import {array,clean,normalize,record} from '../src/model.js';
 import {artworkUrl,musicRelevant,parseMusicResult,type MusicMode,type MusicPage,type MusicResult} from '../src/youtube-catalog.js';
 
 export class YoutubeFailure extends Error {
- constructor(public readonly status:number,public readonly code:'ACCESS_BLOCKED'|'PROVIDER_ERROR'|'CURSOR_EXPIRED',message:string){super(message);}
+ constructor(public readonly status:number,public readonly code:'ACCESS_BLOCKED'|'PROVIDER_ERROR'|'INITIALIZATION_ERROR'|'PROCESSING_ERROR'|'TIMEOUT'|'REQUEST_CANCELLED'|'CURSOR_EXPIRED',message:string,public readonly providerStatus?:number){super(message);}
 }
 export const accessAuthorized=()=>process.env.INNERTUBE_ACCESS_AUTHORIZED==='1';
 const disabled=():MusicPage=>({enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'ACCESS_NOT_AUTHORIZED'});
 interface SearchResult {contents?:unknown;has_continuation:boolean;getContinuation():Promise<SearchResult>}
-interface Transport {signal:AbortSignal;denied:YoutubeFailure|null;}
+interface Transport {signal:AbortSignal;denied:YoutubeFailure|null;httpStatus?:number;}
 interface Cursor {query:string;mode:MusicMode;result:SearchResult;transport:Transport;expires:number;depth:number;}
 const cursors=new Map<string,Cursor>();
 const ttl=3*60_000,maxCursors=40;
@@ -53,9 +53,10 @@ async function connect(transport:Transport){
   transport.signal.throwIfAborted();
   const signal=init?.signal?AbortSignal.any([transport.signal,init.signal]):transport.signal;
   const response=await fetch(input,{...init,signal,redirect:'error'});
+  if(!response.ok)transport.httpStatus=response.status;
   // Stop even if a library initialization path catches the HTTP rejection internally.
   if([401,403,429,451].includes(response.status)){
-   transport.denied=new YoutubeFailure(403,'ACCESS_BLOCKED','YouTube Music rechazó o limitó el acceso. No se reintentará mediante mecanismos alternativos.');
+   transport.denied=new YoutubeFailure(403,'ACCESS_BLOCKED','YouTube Music rechazó o limitó el acceso. No se reintentará mediante mecanismos alternativos.',response.status);
    throw transport.denied;
   }
   return response;
@@ -65,40 +66,49 @@ async function connect(transport:Transport){
  transport.signal.throwIfAborted();
  return yt;
 }
-function providerError(e:unknown,transport:Transport):never{
+function providerError(e:unknown,transport:Transport,phase:'initialization'|'request'|'processing'):never{
  if(transport.denied)throw transport.denied;
  if(e instanceof YoutubeFailure)throw e;
- if(transport.signal.aborted)throw transport.signal.reason;
+ if(transport.signal.aborted){
+  const timedOut=transport.signal.reason instanceof Error&&transport.signal.reason.name==='TimeoutError';
+  throw new YoutubeFailure(timedOut?504:499,timedOut?'TIMEOUT':'REQUEST_CANCELLED',timedOut?'Tiempo de espera agotado.':'Consulta cancelada.',transport.httpStatus);
+ }
  // No raw provider body, endpoint URL, session details or user identifiers in logs/responses.
  const msg=e instanceof Error?e.message:'';
- if(/\b(?:401|403|429|451)\b|sign in|login required|captcha|bot|consent required|not available in your country/i.test(msg))throw new YoutubeFailure(403,'ACCESS_BLOCKED','YouTube Music no permite esta consulta.');
- throw new YoutubeFailure(502,'PROVIDER_ERROR','YouTube Music no respondió o su formato cambió.');
+ if(/\b(?:401|403|429|451)\b|sign in|login required|captcha|bot|consent required|not available in your country/i.test(msg))throw new YoutubeFailure(403,'ACCESS_BLOCKED','YouTube Music no permite esta consulta.',transport.httpStatus);
+ if(phase==='initialization')throw new YoutubeFailure(502,'INITIALIZATION_ERROR','No fue posible inicializar YouTube Music.',transport.httpStatus);
+ if(phase==='processing')throw new YoutubeFailure(502,'PROCESSING_ERROR','No fue posible procesar la respuesta musical.',transport.httpStatus);
+ throw new YoutubeFailure(502,'PROVIDER_ERROR','YouTube Music no respondió correctamente.',transport.httpStatus);
 }
 export async function searchYoutubeCatalog(query:string,mode:MusicMode,token:string|null,signal:AbortSignal):Promise<MusicPage>{
  if(!accessAuthorized())return disabled();
- signal.throwIfAborted();
  let transport:Transport={signal,denied:null};
+ let phase:'initialization'|'request'|'processing'='initialization';
  try{
+  signal.throwIfAborted();
   if(token){
    clearExpiredCursors();
    const cursor=cursors.get(token);
    if(!cursor||cursor.query!==query||cursor.mode!==mode)throw new YoutubeFailure(410,'CURSOR_EXPIRED','La página expiró. Realiza nuevamente la búsqueda.');
    // Single-use cursor prevents concurrent calls into the same library session.
-   cursors.delete(token);transport=cursor.transport;transport.signal=signal;
+   cursors.delete(token);transport=cursor.transport;transport.signal=signal;transport.httpStatus=undefined;phase='request';
    const result=await cursor.result.getContinuation();
    if(transport.denied)throw transport.denied;
    signal.throwIfAborted();
+   phase='processing';
    return {enabled:true,items:normalizeMusicRows(rows(result),query,mode),suggestions:[],nextPageToken:cursorFor(query,mode,result,transport,cursor.depth+1)};
   }
-  const yt=await connect(transport);
+  const yt=await connect(transport);phase='request';
   if(mode==='suggestions'){
    const sections=await yt.music.getSearchSuggestions(query);
    if(transport.denied)throw transport.denied;signal.throwIfAborted();
+   phase='processing';
    return {enabled:true,items:[],suggestions:normalizeSuggestions(sections,query),nextPageToken:null};
   }
   // Library music search with its typed filters, no manually encoded private parameters.
   const result=await yt.music.search(query,{type:mode});
   if(transport.denied)throw transport.denied;signal.throwIfAborted();
+  phase='processing';
   return {enabled:true,items:normalizeMusicRows(rows(result),query,mode),suggestions:[],nextPageToken:cursorFor(query,mode,result,transport,1)};
- }catch(e){return providerError(e,transport);}
+ }catch(e){return providerError(e,transport,phase);}
 }

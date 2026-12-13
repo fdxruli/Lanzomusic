@@ -48,7 +48,32 @@ describe('InnerTube metadata (fixtures propias, no evidencia real)',()=>{
   const old=process.env.INNERTUBE_ACCESS_AUTHORIZED;process.env.INNERTUBE_ACCESS_AUTHORIZED='0';
   const fetcher=vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('no network'));
   try{const r=await searchYoutubeCatalog('Elías Medina','song',null,new AbortController().signal);expect(r.reason).toBe('ACCESS_NOT_AUTHORIZED');expect(fetcher).not.toHaveBeenCalled();
-   const response=await GET(new Request('https://example.test/api/youtube-search?q=Elias'));expect(await response.json()).toMatchObject({enabled:false,reason:'ACCESS_NOT_AUTHORIZED'});expect((await GET(new Request('https://example.test/api/youtube-search?q=Elias',{headers:{'sec-fetch-site':'cross-site'}}))).status).toBe(403);
+   const response=await GET(new Request('https://example.test/api/youtube-search?q=Elias'));expect(await response.json()).toMatchObject({enabled:false,reason:'PROVIDER_DISABLED'});expect((await GET(new Request('https://example.test/api/youtube-search?q=Elias',{headers:{'sec-fetch-site':'cross-site'}}))).status).toBe(403);
   }finally{fetcher.mockRestore();if(old===undefined)delete process.env.INNERTUBE_ACCESS_AUTHORIZED;else process.env.INNERTUBE_ACCESS_AUTHORIZED=old;}
+ });
+});
+
+describe('Private experiment and provider failures (no live network)',()=>{
+ it('requires both owner authentication and separately accredited access',async()=>{
+  vi.stubEnv('INNERTUBE_PUBLIC_ENABLED','0');vi.stubEnv('INNERTUBE_EXPERIMENTAL_ENABLED','1');vi.stubEnv('INNERTUBE_OWNER_TOKEN','a'.repeat(64));vi.stubEnv('INNERTUBE_ACCESS_AUTHORIZED','0');
+  const create=vi.spyOn(Innertube,'create');
+  const req=(token?:string)=>new Request('https://example.test/api/youtube-search?q=Elias',token?{headers:{authorization:'Bearer '+token}}:undefined);
+  try{
+   expect(await (await GET(req())).json()).toMatchObject({reason:'PROVIDER_DISABLED'});
+   expect((await GET(req('invalid'))).status).toBe(403);
+   expect(await (await GET(req('a'.repeat(64)))).json()).toMatchObject({reason:'ACCESS_NOT_AUTHORIZED'});
+   expect(create).not.toHaveBeenCalled();
+  }finally{create.mockRestore();vi.unstubAllEnvs();}
+ });
+ it('distinguishes initialization, timeout and processing',async()=>{
+  vi.stubEnv('INNERTUBE_ACCESS_AUTHORIZED','1');
+  const create=vi.spyOn(Innertube,'create').mockRejectedValue(Error('fixture init failure'));
+  try{
+   await expect(searchYoutubeCatalog('Elías Medina','song',null,new AbortController().signal)).rejects.toMatchObject({code:'INITIALIZATION_ERROR'});
+   const timeout=new AbortController();timeout.abort(new DOMException('Timeout','TimeoutError'));
+   await expect(searchYoutubeCatalog('Elías Medina','song',null,timeout.signal)).rejects.toMatchObject({code:'TIMEOUT'});
+   create.mockResolvedValue({music:{search:async()=>({get contents(){throw Error('fixture parser failure');}})}} as unknown as Awaited<ReturnType<typeof Innertube.create>>);
+   await expect(searchYoutubeCatalog('Elías Medina','song',null,new AbortController().signal)).rejects.toMatchObject({code:'PROCESSING_ERROR'});
+  }finally{create.mockRestore();vi.unstubAllEnvs();}
  });
 });

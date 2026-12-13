@@ -15,11 +15,15 @@ export function externalMedia(value:string):ExternalMedia|undefined{
  if(!video.test(id))return;return {provider:'youtube',url:'https://www.youtube.com/watch?v='+id,embed:'https://www.youtube.com/embed/'+id,title:'Enlace de YouTube'};
  }catch{/* invalid URL */}
 }
-export async function youtubeSearch(q:string,signal:AbortSignal,mode:MusicMode='song',pageToken?:string):Promise<MusicPage>{
+export const disabledMusicMessage=(reason:MusicPage['reason'])=>reason==='PROVIDER_DISABLED'?'Proveedor externo deshabilitado por configuración interna.':reason==='ACCESS_NOT_AUTHORIZED'?'Acceso al proveedor no acreditado; no se realizó ninguna consulta.':'Backend musical no disponible.';
+export class YoutubeSearchError extends Error{
+ constructor(message:string,public readonly code:string,public readonly status:number){super(message);}
+}
+export async function youtubeSearch(q:string,signal:AbortSignal,mode:MusicMode='song',pageToken?:string,ownerToken?:string):Promise<MusicPage>{
  const params=new URLSearchParams({q,mode,...(pageToken?{pageToken}:{})});
- const response=await fetch('/api/youtube-search?'+params,{signal,credentials:'omit',cache:'no-store'});
+ const response=await fetch('/api/youtube-search?'+params,{signal,credentials:'omit',cache:'no-store',...(ownerToken?{headers:{Authorization:'Bearer '+ownerToken}}:{})});
  if(response.status===404||(response.ok&&!response.headers.get('content-type')?.includes('application/json')))return {enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'BACKEND_UNAVAILABLE'};
  const data=await response.json().catch(()=>null);
- if(!response.ok)throw Error(clean(record(data).error,'YouTube Music no disponible (HTTP '+response.status+').'));
+ if(!response.ok)throw new YoutubeSearchError(clean(record(data).error,'YouTube Music no disponible (HTTP '+response.status+').'),clean(record(data).code,'BACKEND_ERROR'),response.status);
  return parseMusicPage(data);
 }

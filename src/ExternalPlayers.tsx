@@ -1,14 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
-import {externalMedia,youtubeSearch,type ExternalMedia} from './external';
+import {disabledMusicMessage,externalMedia,youtubeSearch,type ExternalMedia} from './external';
 import {formatTime} from './model';
 import {musicRelevant,type MusicResult,type MusicMode} from './youtube-catalog';
 
 export interface ExternalSearchRequest {query:string;kind:string;signal:AbortSignal}
-export function ExternalPlayers({query,request,online,nativeBusy}:{query:string;request:ExternalSearchRequest|null;online:boolean;nativeBusy:boolean}){
+export function ExternalPlayers({query,request,online,nativeBusy,onActiveChange}:{query:string;request:ExternalSearchRequest|null;online:boolean;nativeBusy:boolean;onActiveChange?:(active:boolean)=>void}){
  const modeFor=(kind:string):MusicMode=>kind==='Artistas'?'artist':kind==='Álbumes'?'album':'song';
- const [link,setLink]=useState(''),[active,setActive]=useState<ExternalMedia>(),[videos,setVideos]=useState<MusicResult[]>([]),[error,setError]=useState(''),[searchError,setSearchError]=useState(''),[busy,setBusy]=useState(false),[enabled,setEnabled]=useState<boolean>(),[reason,setReason]=useState<string>(),[next,setNext]=useState<string|null>(null),[pages,setPages]=useState(0);
+ const [link,setLink]=useState(''),[active,setActive]=useState<ExternalMedia>(),[videos,setVideos]=useState<MusicResult[]>([]),[error,setError]=useState(''),[searchError,setSearchError]=useState(''),[busy,setBusy]=useState(false),[enabled,setEnabled]=useState<boolean>(),[reason,setReason]=useState<import('./youtube-catalog').MusicPage['reason']>(),[next,setNext]=useState<string|null>(null),[pages,setPages]=useState(0);
  const ctrl=useRef<AbortController|null>(null);
  useEffect(()=>{if(!online||nativeBusy)setActive(undefined);},[online,nativeBusy]);
+ useEffect(()=>{onActiveChange?.(!!active);return()=>onActiveChange?.(false);},[active,onActiveChange]);
  const open=(media:ExternalMedia)=>{if(!online||nativeBusy)return;setError('');setActive(media);};
  async function load(r:ExternalSearchRequest,token?:string){
   if(r.signal.aborted)return;
@@ -40,9 +41,10 @@ export function ExternalPlayers({query,request,online,nativeBusy}:{query:string;
  <h3>YouTube Music · {request.kind}</h3>
  <p>Metadatos del catálogo externo. La identidad de grabación y la disponibilidad del reproductor no están verificadas. Sin descarga, cola nativa ni offline.</p>
  <p><a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">Condiciones de YouTube</a>{' · '}<a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacidad de Google</a>.</p>
- {enabled===false&&<p>{reason==='ACCESS_NOT_AUTHORIZED'?'Búsqueda externa deshabilitada: acceso al proveedor no acreditado.':'Backend musical no disponible.'} Los enlaces directos siguen disponibles.</p>}
+ {enabled===false&&<p>{disabledMusicMessage(reason)} Los enlaces directos siguen disponibles.</p>}
  {busy&&<p role="status">Buscando en YouTube Music… <button type="button" onClick={cancel}>Cancelar YouTube</button></p>}
  {searchError&&<p role="status">{searchError}</p>}
+ {enabled===true&&!busy&&!searchError&&videos.length>0&&<p>Proveedor disponible en esta consulta.</p>}
  {enabled===true&&!busy&&!searchError&&!videos.length&&<p>Sin coincidencias musicales en las páginas consultadas.</p>}
  {videos.map(v=><article key={v.kind+':'+v.id} data-youtube-id={v.id} aria-label="Resultado externo de YouTube">
  {v.artwork&&<img src={v.artwork} alt="" width={120} loading="lazy" referrerPolicy="no-referrer"/>}<strong>{v.title}</strong><p>{v.kind==='song'?'Canción':v.kind==='video'?'Video (canal, no crédito de artista)':v.kind==='artist'?'Artista':'Álbum'} · YouTube Music</p>
@@ -53,4 +55,24 @@ export function ExternalPlayers({query,request,online,nativeBusy}:{query:string;
  {error&&<p role="status">{error}</p>}
  {active&&<section aria-label="Reproductor externo activo"><p>{active.title} · {active.provider==='audiomack'?'Audiomack':'YouTube'}</p><button className="secondary" onClick={()=>setActive(undefined)}>Cerrar reproductor externo</button><iframe title={'Reproductor oficial de '+active.provider} src={active.embed} width="100%" height={active.provider==='youtube'?315:252} allow="encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/><p><a href={active.url} target="_blank" rel="noreferrer">Abrir en el sitio oficial si no está disponible aquí</a></p></section>}
  </section>;
+}
+
+// Explicit, single-query owner diagnostic. Credentials remain in this component's memory only.
+export function OwnerYoutubeTest({online}:{online:boolean}){
+ const [secret,setSecret]=useState(''),[query,setQuery]=useState('Elías Medina'),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[items,setItems]=useState<MusicResult[]>([]);
+ const ctrl=useRef<AbortController|null>(null);
+ useEffect(()=>()=>ctrl.current?.abort(),[]);
+ async function run(){
+  if(!online||busy||ctrl.current||secret.length<32)return;
+  const c=new AbortController();ctrl.current=c;const credential=secret;setSecret('');setBusy(true);setStatus('');setItems([]);
+  const start=performance.now(),timer=setTimeout(()=>c.abort(new DOMException('Timeout','TimeoutError')),12000);
+  try{
+   const result=await youtubeSearch(query,c.signal,'song',undefined,credential);
+   if(c.signal.aborted)return;
+   setItems(result.items);
+   setStatus((result.enabled?(result.items.length?'Proveedor disponible: '+result.items.length+' resultado(s).':'Sin resultados en la primera página.'):disabledMusicMessage(result.reason))+' · '+Math.round(performance.now()-start)+' ms');
+  }catch(e){if(ctrl.current===c)setStatus((c.signal.aborted?'Tiempo de espera agotado.':e instanceof Error?e.message:'Error de consulta.')+' · '+Math.round(performance.now()-start)+' ms');}
+  finally{clearTimeout(timer);if(ctrl.current===c){ctrl.current=null;setBusy(false);}}
+ }
+ return <section className="panel"><h2>Diagnóstico privado de YouTube Music</h2><details><summary>Prueba experimental del propietario</summary><p>Requiere habilitación en el servidor, credencial propia de Lanzo Music y acceso automatizado acreditado por el proveedor. No activa la búsqueda pública ni guarda la credencial.</p><form onSubmit={e=>{e.preventDefault();void run();}}><label>Consulta <select value={query} onChange={e=>setQuery(e.target.value)} disabled={busy}><option>Elías Medina</option><option>Elías Medina Mi Soldadita</option><option>Elías Medina No Discutamos</option></select></label><label>Credencial privada <input type="password" autoComplete="off" value={secret} onChange={e=>setSecret(e.target.value)} minLength={32} maxLength={256} required disabled={busy}/></label><button type="submit" className="secondary" disabled={!online||busy||secret.length<32}>{busy?'Consultando…':'Ejecutar prueba privada'}</button></form>{status&&<p role="status">{status}</p>}{items.map(v=><article key={v.kind+':'+v.id}>{v.artwork&&<img src={v.artwork} alt="" width={80} referrerPolicy="no-referrer"/>}<strong>{v.title}</strong><p>{v.artists.join(', ')} · {v.album??'Álbum no disponible'} · {v.duration===null?'Duración no disponible':formatTime(v.duration)} · ID musical: {v.id}</p></article>)}</details></section>;
 }

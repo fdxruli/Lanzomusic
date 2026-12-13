@@ -23,3 +23,24 @@ test('catálogo integrado, filtros, sugerencias y error controlado (red simulada
  await page.getByRole('button',{name:'Canciones',exact:true}).click();await expect(external.getByText('Mi Soldadita',{exact:true})).toBeVisible();
  await input.fill('fallo');await page.locator('form.search').filter({has:input}).getByRole('button',{name:'Buscar',exact:true}).click();await expect(external.getByText('Acceso bloqueado.')).toBeVisible();
 });
+
+test('versión instalada y prueba privada manual sin guardar credencial (red simulada)',async({page})=>{
+ const secret='a'.repeat(64);
+ let calls=0;
+ await page.route('**/api/youtube-search?*',async route=>{
+  calls++;expect(route.request().headers().authorization).toBe('Bearer '+secret);
+  expect(route.request().url()).not.toContain(secret);
+  await route.fulfill({json:{enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'ACCESS_NOT_AUTHORIZED'}});
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Ajustes',exact:true}).filter({visible:true}).click();
+ await expect(page.getByText(/Lanzo Music v0\.2\.0 · Build frontend: [a-f0-9]{16}/)).toBeVisible();
+ await expect(page.getByRole('button',{name:'Buscar actualizaciones',exact:true})).toBeVisible();
+ await page.getByText('Prueba experimental del propietario',{exact:true}).click();
+ expect(calls).toBe(0);
+ await page.getByLabel('Credencial privada').fill(secret);
+ await page.getByRole('button',{name:'Ejecutar prueba privada'}).click();
+ await expect(page.getByText(/Acceso al proveedor no acreditado; no se realizó ninguna consulta/)).toBeVisible();
+ await expect(page.getByLabel('Credencial privada')).toHaveValue('');
+ expect(calls).toBe(1);
+});
