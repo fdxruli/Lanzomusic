@@ -23,10 +23,11 @@ test('LM-SEARCH-001: cobertura InnerTube con acceso acreditado',async({},testInf
  test.skip(process.env.LM_LIVE_CATALOG_TESTS!=='1','Medición independiente de regresiones.');
  test.setTimeout(300000);
  let blocked=!accessAuthorized();
+ const falseHits:string[]=[];
  const queries=['Elias Medina','Elías Medina','Elías Medina Mi Soldadita','Elías Mednia'];
  for(const q of queries){
   if(blocked){console.log('LM_QUERY '+JSON.stringify({query:q,status:'ACCESS_BLOCKED',reason:'Acceso no acreditado o rechazado'}));continue;}
-  try{const page=await searchYoutubeCatalog(q,'song',null,AbortSignal.timeout(9000));expect(page.items.filter(v=>/Ganwai Kis Ki Tamanna|Umar Guzre Gi Imtehan/i.test(v.title))).toEqual([]);console.log('LM_QUERY '+JSON.stringify({query:q,status:page.enabled?'OBSERVED':'ACCESS_BLOCKED',count:page.items.length}));}
+  try{const page=await searchYoutubeCatalog(q,'song',null,AbortSignal.timeout(9000));falseHits.push(...page.items.filter(v=>/Ganwai Kis Ki Tamanna|Umar Guzre Gi Imtehan/i.test(v.title)).map(v=>v.title));console.log('LM_QUERY '+JSON.stringify({query:q,status:page.enabled?'OBSERVED':'ACCESS_BLOCKED',count:page.items.length}));}
   catch(e){if(e instanceof YoutubeFailure&&e.code==='ACCESS_BLOCKED')blocked=true;console.log('LM_QUERY '+JSON.stringify({query:q,status:blocked?'ACCESS_BLOCKED':'PROVIDER_ERROR'}));}
  }
  const report=[];
@@ -43,4 +44,5 @@ test('LM-SEARCH-001: cobertura InnerTube con acceso acreditado',async({},testInf
  expect(report).toHaveLength(14);for(const row of report)console.log('LM_INNERTUBE_COVERAGE '+JSON.stringify(row));
  console.log('LM_INNERTUBE_SUMMARY '+JSON.stringify({previousNative:0,total:14,compatible:report.filter(r=>r.status==='METADATA_COMPATIBLE_IDENTITY_UNVERIFIED').length,blocked:report.filter(r=>r.status==='ACCESS_BLOCKED').length,errors:report.filter(r=>r.status==='PROVIDER_ERROR').length,verifiedRecordings:0}));
  await testInfo.attach('lm-innertube-coverage',{body:JSON.stringify(report,null,2),contentType:'application/json'});
+ expect(falseHits,'No se admiten los falsos positivos anteriores').toEqual([]);
 });

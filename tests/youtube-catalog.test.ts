@@ -1,4 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
+import {Innertube} from 'youtubei.js';
 import {musicRelevant,parseMusicPage,musicalVersion} from '../src/youtube-catalog';
 import {normalizeMusicItem,normalizeMusicRows,normalizeSuggestions,searchYoutubeCatalog} from '../server/youtube';
 import {GET} from '../api/youtube-search';
@@ -23,6 +24,25 @@ describe('InnerTube metadata (fixtures propias, no evidencia real)',()=>{
   expect(musicRelevant(artist,'Elias Medina','artist')).toBe(true);expect(musicRelevant(album,'Disco','album')).toBe(true);expect(musicRelevant(artist,'Elias Medina','song')).toBe(false);
   expect(normalizeMusicItem({id:'aaaaaaaaaaa',item_type:'podcast_show',title:'Podcast'})).toBeUndefined();
   expect(normalizeSuggestions([{contents:[{suggestion:'Elias Medina'},{suggestion:'Elías Medina Mi Soldadita'},{suggestion:'Elias Medina Mi Soldadita'}]}],'Elías Medina')).toEqual(['Elías Medina Mi Soldadita']);
+ });
+ it('utiliza filtros musicales y continuación de un solo uso, no repite una consulta rechazada',async()=>{
+  const old=process.env.INNERTUBE_ACCESS_AUTHORIZED;process.env.INNERTUBE_ACCESS_AUTHORIZED='1';
+  const continuation=vi.fn(async()=>({contents:{contents:[song('bbbbbbbbbbb','No Discutamos','Elías Medina')]},has_continuation:false}));
+  const search=vi.fn(async()=>({contents:[{contents:[song('aaaaaaaaaaa','Mi Soldadita','Elías Medina')]}],has_continuation:true,getContinuation:continuation}));
+  const create=vi.spyOn(Innertube,'create').mockResolvedValue({music:{search}} as unknown as Awaited<ReturnType<typeof Innertube.create>>);
+  try{
+   const signal=new AbortController().signal;
+   const first=await searchYoutubeCatalog('Elías Medina','song',null,signal);
+   expect(search).toHaveBeenCalledWith('Elías Medina',{type:'song'});
+   expect(create).toHaveBeenCalledWith(expect.objectContaining({lang:'es',location:'MX',retrieve_player:false}));
+   expect(first.items.map(v=>v.id)).toEqual(['aaaaaaaaaaa']);expect(first.nextPageToken).not.toBeNull();
+   const next=await searchYoutubeCatalog('Elías Medina','song',first.nextPageToken,signal);
+   expect(next.items.map(v=>v.id)).toEqual(['bbbbbbbbbbb']);expect(continuation).toHaveBeenCalledTimes(1);
+   await expect(searchYoutubeCatalog('Elías Medina','song',first.nextPageToken,signal)).rejects.toMatchObject({status:410,code:'CURSOR_EXPIRED'});
+   search.mockRejectedValueOnce(Error('Request failed with status code 403'));
+   await expect(searchYoutubeCatalog('otra consulta','song',null,signal)).rejects.toMatchObject({code:'ACCESS_BLOCKED'});
+   expect(search).toHaveBeenCalledTimes(2);
+  }finally{create.mockRestore();if(old===undefined)delete process.env.INNERTUBE_ACCESS_AUTHORIZED;else process.env.INNERTUBE_ACCESS_AUTHORIZED=old;}
  });
  it('sin autorización acreditada no inicia sesión ni consume red',async()=>{
   const old=process.env.INNERTUBE_ACCESS_AUTHORIZED;process.env.INNERTUBE_ACCESS_AUTHORIZED='0';
