@@ -62,6 +62,10 @@ jobs:
           LM_LIVE_CATALOG_TESTS: '1'
           INNERTUBE_ACCESS_AUTHORIZED: ${{ vars.INNERTUBE_ACCESS_AUTHORIZED }}
         run: npm run e2e -- e2e/catalog-live.spec.ts --project=desktop
+      - name: Navidrome official demo connectivity (PR 5, bounded read-only probe)
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 5 && !cancelled() }}
+        continue-on-error: true
+        run: node tests/navidrome-live.mjs
       - name: Audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --audit-level=high

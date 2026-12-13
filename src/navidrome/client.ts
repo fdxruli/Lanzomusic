@@ -57,7 +57,7 @@ export async function resolveDemo(t:Track,signal:AbortSignal){
  const seq=epoch;assertSession(seq,signal);
  if(t.source!=='navidrome'||!safeId(t.remoteId)||t.id!==demoTrackId(t.remoteId))throw Error('Identificador Navidrome inválido.');
  const fresh=demoTrack((await demoCall('getSong',{id:t.remoteId},signal)).song);assertSession(seq,signal);
- if(!fresh?.full||fresh.id!==t.id||fresh.title!==t.title||fresh.artist!==t.artist||fresh.album!==t.album||Math.abs(fresh.duration-t.duration)>2)throw Error('La grabación Navidrome no está disponible o cambió de identidad.');
+ if(!fresh?.full||fresh.id!==t.id||fresh.title!==t.title||fresh.artist!==t.artist||fresh.album!==t.album||Math.abs(fresh.duration-t.duration)>2||(fresh.isrc&&t.isrc&&fresh.isrc!==t.isrc))throw Error('La grabación Navidrome no está disponible o cambió de identidad.');
  return endpoint('stream',{id:t.remoteId,format:'raw'});
 }
 export async function downloadDemo(t:Track,signal:AbortSignal):Promise<{url:string;license:string}>{signal.throwIfAborted();if(t.source!=='navidrome')throw Error('Proveedor incorrecto.');throw Error('Descargas de la demo no autorizadas.');}
