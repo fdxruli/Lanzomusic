@@ -5,7 +5,7 @@ export function recordingIdentity(v:MusicResult):RecordingIdentity{
  return {discovery:'youtube',id:v.id,title:v.title,credits:v.artists,album:v.album??'',albumId:v.albumId,duration:v.duration??0,version:v.version};
 }
 export interface RecordingBinding {discoveryId:string;trackId:string;evidence:string;trust:'curated'|'owner'}
-export interface SourceCandidate {track:Track;localValid:boolean;directAuthorized:boolean;navidromeAuthorized?:boolean;permissionEvidence?:string}
+export interface SourceCandidate {track:Track;localValid:boolean;directAuthorized:boolean;navidromeAuthorized?:boolean;resolverAuthorized?:boolean;permissionEvidence?:string}
 const curated:readonly RecordingBinding[]=[]; // No commercial audio has been licensed/linked yet.
 const ownerBindings=new Map<string,RecordingBinding>();
 export const recordingBindings=()=>[...curated,...ownerBindings.values()];
@@ -16,7 +16,7 @@ export function compatibleRecording(identity:RecordingIdentity,track:Track):bool
  &&identity.version===musicalVersion(track.title)&&identity.duration>0&&track.duration>0&&Math.abs(identity.duration-track.duration)<=2&&(!isrc||!other||isrc===other);
 }
 export function associateRecording(result:MusicResult,candidate:SourceCandidate,evidence:string,confirmed:boolean){
- if(!confirmed||!evidence.trim()||result.kind!=='song'||!validVideoId(result.id)||!compatibleRecording(recordingIdentity(result),candidate.track)||(!candidate.localValid&&(!(candidate.directAuthorized||candidate.navidromeAuthorized)||!candidate.permissionEvidence)))throw Error('No se puede acreditar la asociación. Comprueba los créditos, álbum, versión, duración y autorización.');
+ if(!confirmed||!evidence.trim()||result.kind!=='song'||!validVideoId(result.id)||!compatibleRecording(recordingIdentity(result),candidate.track)||(!candidate.localValid&&(!(candidate.directAuthorized||candidate.navidromeAuthorized||candidate.resolverAuthorized)||!candidate.permissionEvidence)))throw Error('No se puede acreditar la asociación. Comprueba los créditos, álbum, versión, duración y autorización.');
  ownerBindings.set(result.id+':'+candidate.track.id,{discoveryId:result.id,trackId:candidate.track.id,evidence:evidence.trim().slice(0,240),trust:'owner'});
 }
 type NoCapabilities={stream:false;offline:false;download:false;background:false};
@@ -38,8 +38,8 @@ export function resolveRecording(result:MusicResult,candidates:readonly SourceCa
  }):[];
  const local=proven.find(c=>c.localValid);
  if(local)return {kind:'local',track:{...local.track,localAvailable:true},identity:local.identity,permission:'Copia local; integridad comprobada al reproducir',capabilities:{stream:false,offline:true,download:false,background:true}};
- const remote=online?(proven.find(c=>c.navidromeAuthorized&&!!c.permissionEvidence)??proven.find(c=>c.directAuthorized&&!!c.permissionEvidence)):undefined;
- if(remote)return {kind:'remote',track:{...remote.track,artwork:remote.track.artwork??result.artwork},identity:remote.identity,permission:remote.permissionEvidence!,capabilities:{stream:true,offline:false,download:false,background:remote.track.source==='navidrome'}};
+ const remote=online?(proven.find(c=>c.navidromeAuthorized&&!!c.permissionEvidence)??proven.find(c=>c.resolverAuthorized&&!!c.permissionEvidence)??proven.find(c=>c.directAuthorized&&!!c.permissionEvidence)):undefined;
+ if(remote)return {kind:'remote',track:{...remote.track,artwork:remote.track.artwork??result.artwork},identity:remote.identity,permission:remote.permissionEvidence!,capabilities:{stream:true,offline:false,download:false,background:remote.track.source==='navidrome'||remote.track.source==='resolver'}};
  if(online&&validVideoId(result.id))return {kind:'external',reason:'Sin audio directo autorizado ni copia local con identidad acreditada. Alternativa externa sujeta a permisos.',capabilities:none};
  return {kind:'unavailable',reason:'No hay fuente reproducible disponible en esta conexión.',capabilities:none};
 }

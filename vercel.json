@@ -33,6 +33,9 @@
   "functions": {
     "api/youtube-search.ts": {
       "supportsCancellation": true
+    },
+    "api/authorized-resolver.py": {
+      "maxDuration": 20
     }
   }
 }
