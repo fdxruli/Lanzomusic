@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
-import {normalize} from '../src/model';
+import {normalize,versionOf} from '../src/model';
+import {searchYoutubeCatalog} from '../server/youtube';
 // Acceptance data transcribed from the public playlist's official Spotify embed.
 // These entries are test expectations only, never a runtime search source.
 const dataset=[
@@ -81,4 +82,29 @@ test('LM-SEARCH-001: observación de reproductores oficiales, sin mocks',async({
   const result={provider,url,status,reason};report.push(result);console.log('LM_EMBED '+JSON.stringify(result));await page.getByRole('button',{name:'Cerrar reproductor externo'}).click();
  }
  await testInfo.attach('lm-external-players',{body:JSON.stringify(report,null,2),contentType:'application/json'});
+});
+
+test('LM-SEARCH-001: cobertura real YouTube Data API (sin despliegue)',async({},testInfo)=>{
+ test.skip(process.env.LM_LIVE_CATALOG_TESTS!=='1','Medición opcional de catálogo real.');
+ const key=process.env.YOUTUBE_API_KEY?.trim()??'';
+ if(!key)console.log('LM_YOUTUBE_COVERAGE BLOCKED: falta YOUTUBE_API_KEY');
+ test.skip(!key,'BLOCKED: falta YOUTUBE_API_KEY.');
+ test.setTimeout(300000);
+ const report=[];
+ for(const [title,credits,duration] of dataset){
+  const wanted=credits.split('|').map(normalize),query='Elias Medina '+title;
+  try{
+   const page=await searchYoutubeCatalog(query,null,key,AbortSignal.timeout(12000));
+   const candidates=page.items.map(v=>{
+    const words=' '+normalize(v.title+' '+v.channel)+' ';
+    return {...v,titleMatches:(' '+normalize(v.title)+' ').includes(' '+normalize(title)+' '),creditsMentioned:wanted.every(n=>words.includes(' '+n+' ')),versionMatches:versionOf(v.title)===versionOf(title),durationDelta:v.duration===null?null:v.duration-duration};
+   });
+   const compatible=candidates.filter(v=>v.titleMatches&&v.creditsMentioned&&v.versionMatches&&v.durationDelta!==null&&Math.abs(v.durationDelta)<=2);
+   report.push({title,credits,duration,status:compatible.length?'METADATA_COMPATIBLE_ARTIST_UNVERIFIED':'NOT_FOUND_ON_FIRST_PAGE',candidates,compatible:compatible.map(v=>v.id),playback:'NOT_TESTED'});
+  }catch{report.push({title,credits,duration,status:'BLOCKED_OR_ERROR',playback:'NOT_TESTED'});}
+ }
+ expect(report).toHaveLength(14);
+ for(const row of report)console.log('LM_YOUTUBE_COVERAGE '+JSON.stringify(row));
+ console.log('LM_YOUTUBE_SUMMARY '+JSON.stringify({previousNative:0,total:14,compatible:report.filter(r=>r.status==='METADATA_COMPATIBLE_ARTIST_UNVERIFIED').length,blocked:report.filter(r=>r.status==='BLOCKED_OR_ERROR').length,verifiedRecordings:0}));
+ await testInfo.attach('lm-youtube-coverage',{body:JSON.stringify(report,null,2),contentType:'application/json'});
 });

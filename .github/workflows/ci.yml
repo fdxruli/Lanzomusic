@@ -62,6 +62,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           LM_LIVE_CATALOG_TESTS: '1'
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: npm run e2e -- e2e/catalog-live.spec.ts --project=desktop
       - name: Audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

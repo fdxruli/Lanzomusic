@@ -1,8 +1,8 @@
-import {array,record,clean,searchScore,type Track} from './model';
+import {record,clean} from './model';
+import {parseYoutubePage,type YoutubePage} from './youtube-catalog';
 export type ExternalMedia={provider:'audiomack'|'youtube';url:string;embed:string;title:string;artist?:string};
 const slug=/^[a-zA-Z0-9_-]{1,180}$/;
 const video=/^[a-zA-Z0-9_-]{11}$/;
-export const youtubeEnabled=!!import.meta.env.VITE_YOUTUBE_API_KEY?.trim();
 export function externalMedia(value:string):ExternalMedia|undefined{
  try{const u=new URL(value.trim());if(u.protocol!=='https:'||u.username||u.password||u.port)return;
  const host=u.hostname.toLowerCase(),p=u.pathname.split('/').filter(Boolean);
@@ -15,4 +15,12 @@ export function externalMedia(value:string):ExternalMedia|undefined{
  if(!video.test(id))return;return {provider:'youtube',url:'https://www.youtube.com/watch?v='+id,embed:'https://www.youtube.com/embed/'+id,title:'Enlace de YouTube'};
  }catch{/* invalid URL */}
 }
-export async function youtubeSearch(q:string,signal:AbortSignal):Promise<ExternalMedia[]>{const key=import.meta.env.VITE_YOUTUBE_API_KEY?.trim();if(!key)throw Error('Configura una clave propia de YouTube Data API.');const params=new URLSearchParams({part:'snippet',q,type:'video',videoEmbeddable:'true',videoCategoryId:'10',maxResults:'15',key});const response=await fetch('https://www.googleapis.com/youtube/v3/search?'+params,{signal,referrerPolicy:'strict-origin-when-cross-origin',credentials:'omit',cache:'no-store'});if(!response.ok)throw Error('YouTube Data API: HTTP '+response.status);const data=record(await response.json());if(!Array.isArray(data.items))throw Error('Respuesta de YouTube no válida.');return array(data.items).flatMap(item=>{const r=record(item),id=record(r.id).videoId,s=record(r.snippet);if(typeof id!=='string'||!video.test(id))return [];const media=externalMedia('https://www.youtube.com/watch?v='+id);if(!media)return [];const title=clean(s.title),artist=clean(s.channelTitle);const score=searchScore({title,artist,album:''} as Track,q);return score?[{...media,title,artist,score}]:[];}).sort((a,b)=>b.score-a.score);}
+export async function youtubeSearch(q:string,signal:AbortSignal,pageToken?:string):Promise<YoutubePage>{
+ const params=new URLSearchParams({q,...(pageToken?{pageToken}:{})});
+ const response=await fetch('/api/youtube-search?'+params,{signal,credentials:'omit',cache:'no-store'});
+ // Static Vite preview/dev has no function runtime. The native sources still work.
+ if(response.status===404||(response.ok&&!response.headers.get('content-type')?.includes('application/json')))return {enabled:false,items:[],nextPageToken:null};
+ const data=await response.json().catch(()=>null);
+ if(!response.ok)throw Error(clean(record(data).error,'YouTube no disponible (HTTP '+response.status+').'));
+ return parseYoutubePage(data);
+}
