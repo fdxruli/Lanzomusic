@@ -4,11 +4,16 @@ import {formatTime} from './model';
 import {musicRelevant,type MusicResult,type MusicMode} from './youtube-catalog';
 
 export interface ExternalSearchRequest {query:string;kind:string;signal:AbortSignal}
-export function ExternalPlayers({query,request,online,onOpen}:{query:string;request:ExternalSearchRequest|null;online:boolean;onOpen:(media:ExternalMedia)=>string|undefined}){
+export function ExternalPlayers({query,request,online,onOpen}:{query:string;request:ExternalSearchRequest|null;online:boolean;onOpen:(media:ExternalMedia,queue?:ExternalMedia[])=>string|undefined}){
  const modeFor=(kind:string):MusicMode=>kind==='Artistas'?'artist':kind==='Álbumes'?'album':'song';
  const [link,setLink]=useState(''),[videos,setVideos]=useState<MusicResult[]>([]),[error,setError]=useState(''),[searchError,setSearchError]=useState(''),[busy,setBusy]=useState(false),[enabled,setEnabled]=useState<boolean>(),[reason,setReason]=useState<import('./youtube-catalog').MusicPage['reason']>(),[next,setNext]=useState<string|null>(null),[pages,setPages]=useState(0);
  const ctrl=useRef<AbortController|null>(null);
- const open=(media:ExternalMedia)=>{setError(onOpen(media)??'');};
+ const open=(media:ExternalMedia,queue?:ExternalMedia[])=>{setError(onOpen(media,queue)??'');};
+ const asMedia=(v:MusicResult):ExternalMedia|undefined=>{
+  if(v.kind!=='song'&&v.kind!=='video')return;
+  const media=externalMedia('https://www.youtube.com/watch?v='+v.id);
+  return media?{...media,title:v.title,artist:v.artists.join(', '),artwork:v.artwork}:undefined;
+ };
  async function load(r:ExternalSearchRequest,token?:string){
   if(r.signal.aborted)return;
   ctrl.current?.abort();const c=new AbortController();ctrl.current=c;
@@ -31,13 +36,13 @@ export function ExternalPlayers({query,request,online,onOpen}:{query:string;requ
   return()=>{ctrl.current?.abort();ctrl.current=null;};
  },[request,online]);
  const cancel=()=>{ctrl.current?.abort();ctrl.current=null;setBusy(false);};
- return <section className="panel" aria-label="Fuentes externas"><h2>Reproductores externos</h2><p>Audio o video mediante el reproductor oficial. La disponibilidad depende de la fuente, región y permisos. Sin descarga, cola nativa ni reproducción offline.</p>
+ return <section className="panel" aria-label="Fuentes externas"><h2>Reproductores externos</h2><p>Audio o video mediante el reproductor oficial. La disponibilidad depende de la fuente, región y permisos. Cola externa temporal para YouTube; sin descarga ni reproducción offline.</p>
  <form className="search" onSubmit={e=>{e.preventDefault();const media=externalMedia(link);if(media)open(media);else setError('Introduce un enlace HTTPS válido de una canción de Audiomack o un video de YouTube.');}}><input aria-label="Enlace de canción o video" placeholder="Pegar enlace de Audiomack o YouTube" value={link} onChange={e=>setLink(e.target.value)}/><button className="secondary">Abrir reproductor</button></form>
  {error&&<p role="alert">{error}</p>}
  {query.trim()&&online&&<p><a href={'https://www.youtube.com/results?search_query='+encodeURIComponent(query)} target="_blank" rel="noreferrer">Buscar en YouTube (sitio oficial)</a>{' · '}<a href={'https://musicbrainz.org/search?type=recording&query='+encodeURIComponent(query)} target="_blank" rel="noreferrer">Consultar MusicBrainz (solo metadatos)</a></p>}
  {request&&online&&<section aria-label="Resultados externos de YouTube">
  <h3>YouTube Music · {request.kind}</h3>
- <p>Metadatos del catálogo externo. La identidad de grabación y la disponibilidad del reproductor no están verificadas. Sin descarga, cola nativa ni offline.</p>
+ <p>Metadatos del catálogo externo. La identidad de grabación y la disponibilidad del reproductor no están verificadas. Cola temporal de resultados seleccionables; sin descarga ni offline.</p>
  <p><a href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">Condiciones de YouTube</a>{' · '}<a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Privacidad de Google</a>.</p>
  {enabled===false&&<p>{disabledMusicMessage(reason)} Los enlaces directos siguen disponibles.</p>}
  {busy&&<p role="status">Buscando en YouTube Music… <button type="button" onClick={cancel}>Cancelar YouTube</button></p>}
@@ -47,7 +52,7 @@ export function ExternalPlayers({query,request,online,onOpen}:{query:string;requ
  {videos.map(v=><article key={v.kind+':'+v.id} data-youtube-id={v.id} aria-label="Resultado externo de YouTube">
  {v.artwork&&<img src={v.artwork} alt="" width={120} loading="lazy" referrerPolicy="no-referrer"/>}<strong>{v.title}</strong><p>{v.kind==='song'?'Canción':v.kind==='video'?'Video (canal, no crédito de artista)':v.kind==='artist'?'Artista':'Álbum'} · YouTube Music</p>
  {v.artists.length>0&&<p>{v.artists.join(', ')}</p>}{v.channel&&<p>{v.channel}</p>}{v.album&&<p>{v.album}</p>}{(v.kind==='song'||v.kind==='video')&&<p>{v.duration===null?'Duración no disponible':formatTime(v.duration)}{v.version?' · '+v.version:''}</p>}
- {v.kind==='song'||v.kind==='video'?<button className="primary external-play-action" aria-label={'Abrir reproductor de YouTube: '+v.title} onClick={()=>{const media=externalMedia('https://www.youtube.com/watch?v='+v.id);if(media)open({...media,title:v.title,artist:v.artists.join(', ')});else setError('La referencia de YouTube no es válida.');}}>▶ Abrir reproductor de YouTube</button>:<a href={'https://music.youtube.com/browse/'+encodeURIComponent(v.id)} target="_blank" rel="noreferrer">Ver {v.kind==='artist'?'artista':'álbum'} en YouTube Music</a>}</article>)}
+ {v.kind==='song'||v.kind==='video'?<button className="primary external-play-action" aria-label={'Abrir reproductor de YouTube: '+v.title} onClick={()=>{const media=asMedia(v);if(media)open(media,videos.flatMap(item=>{const source=asMedia(item);return source?[source]:[];}));else setError('La referencia de YouTube no es válida.');}}>▶ Abrir reproductor de YouTube</button>:<a href={'https://music.youtube.com/browse/'+encodeURIComponent(v.id)} target="_blank" rel="noreferrer">Ver {v.kind==='artist'?'artista':'álbum'} en YouTube Music</a>}</article>)}
  {next&&pages<3&&<button type="button" className="secondary" disabled={busy||request.signal.aborted} onClick={()=>void load(request,next)}>Más resultados de YouTube</button>}
  </section>}
   </section>;

@@ -15,7 +15,7 @@ export const isExternalPlaybackBlocked=()=>externalBlocked;
 const externalMessage='Cierra el reproductor externo para reproducir audio de tu biblioteca.';
 function nativeAllowed(){if(!externalBlocked)return true;set({error:externalMessage});return false;}
 // Acquire synchronously before mounting an iframe; invalidate even a pending native resolve.
-export function setExternalPlaybackBlocked(blocked:boolean){if(blocked===externalBlocked)return;externalBlocked=blocked;if(blocked){generation++;controller?.abort();controller=undefined;unload();pendingPosition=0;set({playing:false,loading:false,error:''});}else if(get().error===externalMessage)set({error:''});syncMediaHandlers();media();updateMediaState(get());}
+export function setExternalPlaybackBlocked(blocked:boolean){if(blocked===externalBlocked)return;externalBlocked=blocked;if(blocked){if(generation>0)generation++;controller?.abort();controller=undefined;unload();pendingPosition=0;set({playing:false,loading:false,error:''});}else if(get().error===externalMessage)set({error:''});syncMediaHandlers();media();updateMediaState(get());}
 function snapshot():PlayerSnapshot{const {queue,index,position,volume,shuffle,repeat,cycle}=get();return {id:'player',queue,index,position,volume,shuffle,repeat,cycle};}
 function persist(){if(!restored)return;const value=snapshot();writes=writes.catch(()=>{}).then(async()=>{await db.settings.put(value);}).catch(()=>{set({error:'No se pudo guardar el estado del reproductor.'});});}
 function deferPersist(){if(!restored||timer)return;timer=setTimeout(()=>{timer=undefined;persist();},1000);}

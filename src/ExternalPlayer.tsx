@@ -1,7 +1,7 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import type {ExternalMedia} from './external';
+import {useEffect,useLayoutEffect,useRef} from 'react';
+import {bindExternal,externalReady,externalState,externalTime,isCurrentExternal,resumeExternal,suspendExternal,type ExternalSession,type ExternalStatus} from './playback-coordinator';
 
-type YTInstance={destroy:()=>void;pauseVideo:()=>void};
+type YTInstance={destroy:()=>void;playVideo:()=>void;pauseVideo:()=>void;seekTo:(seconds:number,allowSeekAhead:boolean)=>void;getCurrentTime:()=>number;getDuration:()=>number};
 type YTEvent={target:YTInstance;data:number};
 type YTApi={Player:new (element:HTMLIFrameElement,options:{events:{onReady:()=>void;onStateChange:(event:YTEvent)=>void;onError:(event:YTEvent)=>void;onAutoplayBlocked:()=>void}})=>YTInstance};
 type YTWindow=Window&{YT?:YTApi;onYouTubeIframeAPIReady?:()=>void};
@@ -31,61 +31,74 @@ const errorText=(code:number)=>({
  150:'El propietario no permite reproducir este video fuera de YouTube.',
  153:'YouTube no pudo identificar el sitio de origen.'
  } as Record<number,string>)[code]??'YouTube informó un error de reproducción.';
-type FrameStatus={kind:'loading'|'unverified'|'ready'|'playing'|'paused'|'buffering'|'ended'|'error';message:string};
-const loading:FrameStatus={kind:'loading',message:'Cargando reproductor externo…'};
-const unverified:FrameStatus={kind:'unverified',message:'Marco abierto; reproducción no confirmada. Usa los controles del proveedor.'};
-const states:Record<number,FrameStatus>={
- [-1]:{kind:'ready',message:'Reproductor listo. Pulsa reproducir en el video.'},
+const states:Record<number,{kind:ExternalStatus;message:string}>={
+ [-1]:{kind:'ready',message:'Listo. Pulsa reproducir.'},
  0:{kind:'ended',message:'Reproducción finalizada.'},
- 1:{kind:'playing',message:'YouTube informa reproducción activa.'},
- 2:{kind:'paused',message:'Reproducción pausada.'},
+ 1:{kind:'playing',message:'Reproducción activa · YouTube'},
+ 2:{kind:'paused',message:'Pausado'},
  3:{kind:'buffering',message:'Cargando medios…'},
- 5:{kind:'ready',message:'Video preparado. Pulsa reproducir en el video.'}
+ 5:{kind:'ready',message:'Video preparado. Pulsa reproducir.'}
 };
-function Frame({media,onSuspend}:{media:ExternalMedia;onSuspend:()=>void}){
+function Frame({session}:{session:ExternalSession}){
  const host=useRef<HTMLDivElement>(null);
- const suspend=useRef(onSuspend);suspend.current=onSuspend;
- const [status,setStatus]=useState<FrameStatus>(loading);
+ // A token identifies one physical iframe. Position updates never remount it.
+ const {token,media,autoplay}=session;
  useEffect(()=>{
-  const container=host.current;if(!container)return;
-  let disposed=false,player:YTInstance|undefined,confirmed=false;
+  const container=host.current;if(!container||!isCurrentExternal(token))return;
+  let disposed=false,player:YTInstance|undefined,confirmed=false,ready=false;
   const frame=document.createElement('iframe');
   const url=new URL(media.embed);
   if(media.provider==='youtube'){url.searchParams.set('enablejsapi','1');url.searchParams.set('origin',location.origin);}
   frame.title='Reproductor oficial de '+media.provider;
-  frame.src=url.href;frame.allow='encrypted-media; fullscreen; picture-in-picture';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
+  frame.src=url.href;frame.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';frame.allowFullscreen=true;frame.referrerPolicy='strict-origin-when-cross-origin';
   frame.className='external-frame'+(media.provider==='youtube'?' youtube-frame':'');
-  const report=(value:FrameStatus)=>{if(!disposed)setStatus(value);};
-  frame.onload=()=>{if(!confirmed)report(unverified);};
-  frame.onerror=()=>report({kind:'error',message:'No se pudo cargar el marco del proveedor.'});
-  container.append(frame);
-  const timeout=setTimeout(()=>{if(!confirmed)report({kind:'unverified',message:'No se pudo confirmar el estado del proveedor. Prueba sus controles o abre el sitio oficial.'});},15000);
+  const report=(kind:ExternalStatus,message:string)=>{if(!disposed)externalState(token,kind,message);};
+  const sample=()=>{if(!disposed&&ready&&player){try{externalTime(token,player.getCurrentTime(),player.getDuration());}catch{/* SDK has not supplied time yet */}}};
+  const visible=()=>{
+   if(document.visibilityState==='hidden')return false;
+   if(document.fullscreenElement===frame)return true;
+   const rect=frame.getBoundingClientRect(),bounds=container.closest('main')?.getBoundingClientRect();
+   return rect.width>=200&&rect.height>=200&&rect.top>=-2&&rect.bottom<=window.innerHeight+2&&(!bounds||rect.top>=bounds.top-2&&rect.bottom<=bounds.bottom+2);
+  };
+  const suspend=(message:string)=>{if(!disposed)suspendExternal(token,message);};
+  const play=()=>{if(!visible()){suspend('Video fuera del área visible. Amplía la ventana o gira el dispositivo y vuelve a abrirlo.');return;}player?.playVideo();};
+  frame.onload=()=>{if(!confirmed)report('unverified','Marco abierto; reproducción no confirmada. Usa los controles del proveedor.');};
+  frame.onerror=()=>report('error','No se pudo cargar el marco del proveedor.');
+  const timeout=setTimeout(()=>{if(!confirmed)report('unverified','Estado del proveedor no confirmado. Usa sus controles o el enlace oficial.');},15000);
+  const interval=setInterval(sample,500);
+  const hidden=()=>{if(document.visibilityState==='hidden')suspend('Reproductor detenido al salir de la aplicación.');};
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.intersectionRatio<0.95)&&document.fullscreenElement!==frame)suspend('Video fuera del área visible. Amplía la ventana o gira el dispositivo y vuelve a abrirlo.');
+  },{threshold:[0,0.95,1]});
+  const dispose=()=>{
+   if(disposed)return;disposed=true;clearTimeout(timeout);clearInterval(interval);observer.disconnect();document.removeEventListener('visibilitychange',hidden);frame.onload=null;frame.onerror=null;
+   try{player?.destroy();}catch{/* provider cleanup */}finally{container.replaceChildren();}
+  };
+  const unregister=bindExternal(token,{dispose,play,pause:()=>player?.pauseVideo(),seek:seconds=>{player?.seekTo(seconds,true);sample();}});
+  if(disposed)return unregister;
+  container.append(frame);observer.observe(frame);document.addEventListener('visibilitychange',hidden);
+  if(document.visibilityState==='hidden'){hidden();return unregister;}
   if(media.provider==='youtube')void youtubeApi().then(api=>{
    if(disposed)return;
    player=new api.Player(frame,{events:{
-    onReady:()=>{confirmed=true;clearTimeout(timeout);report(states[-1]);},
-    onStateChange:event=>{const next=states[event.data];if(next){confirmed=true;clearTimeout(timeout);report(next);}},
-    onError:event=>{confirmed=true;clearTimeout(timeout);report({kind:'error',message:'YouTube · Error '+event.data+': '+errorText(event.data)});},
-    onAutoplayBlocked:()=>{confirmed=true;clearTimeout(timeout);report({kind:'ready',message:'El navegador bloqueó el inicio automático. Pulsa reproducir en el video.'});}
+    onReady:()=>{if(disposed)return;confirmed=true;ready=true;clearTimeout(timeout);externalReady(token);sample();if(autoplay)play();},
+    onStateChange:event=>{const next=states[event.data];if(!disposed&&next){confirmed=true;clearTimeout(timeout);if(event.data===1&&!visible()){suspend('Reproductor detenido: el video debe permanecer visible.');return;}sample();report(next.kind,next.message);}},
+    onError:event=>{confirmed=true;clearTimeout(timeout);report('error','YouTube · Error '+event.data+': '+errorText(event.data));},
+    onAutoplayBlocked:()=>{confirmed=true;clearTimeout(timeout);report('ready','El navegador bloqueó el inicio automático. Pulsa reproducir.');}
    }});
-  }).catch(()=>{if(!confirmed)report({kind:'unverified',message:'Diagnóstico de YouTube no disponible. Usa los controles del video o el enlace oficial.'});});
-  // Never continue a hidden external player in a background tab.
-  const hidden=()=>{if(document.visibilityState==='hidden'){try{player?.pauseVideo();}finally{suspend.current();}}};
-  document.addEventListener('visibilitychange',hidden);
-  return()=>{disposed=true;clearTimeout(timeout);document.removeEventListener('visibilitychange',hidden);frame.onload=null;frame.onerror=null;try{player?.destroy();}catch{/* provider cleanup */}finally{container.replaceChildren();}};
- },[media]);
- return <><p role="status" data-playback-state={status.kind}>{status.message}</p><div ref={host} className="external-frame-host"/></>;
+  }).catch(()=>{if(!confirmed)report('unverified','Diagnóstico de YouTube no disponible. Usa los controles del video o el enlace oficial.');});
+  return unregister;
+ },[token,media,autoplay]);
+ return <div ref={host} className="external-frame-host"/>;
 }
-export function ExternalPlayer({media,online,covered,onClose}:{media:ExternalMedia;online:boolean;covered:boolean;onClose:()=>void}){
+export function ExternalPlayer({session,online,covered,onClose}:{session:ExternalSession;online:boolean;covered:boolean;onClose:()=>void}){
  const panel=useRef<HTMLElement>(null);
- const [suspended,setSuspended]=useState(false),[revision,setRevision]=useState(0);
- useLayoutEffect(()=>{panel.current?.focus({preventScroll:true});panel.current?.scrollIntoView({block:'start'});},[]);
- useEffect(()=>{if(!online||covered)setSuspended(true);},[online,covered]);
+ const {media,token,status}=session;
+ useLayoutEffect(()=>{panel.current?.focus({preventScroll:true});},[]);
+ useLayoutEffect(()=>{if(!online||covered)suspendExternal(token,!online?'Sin conexión. El reproductor externo se ha detenido.':'Reproductor detenido mientras hay un diálogo abierto.');},[online,covered,token]);
  const provider=media.provider==='youtube'?'YouTube':'Audiomack';
- return <section ref={panel} tabIndex={-1} className="panel external-player" aria-label="Reproductor externo activo">
-  <div className="external-player-heading"><div><h2>{media.title}</h2><p>{media.artist?media.artist+' · ':''}{provider} · Reproductor externo</p></div><button className="secondary" onClick={onClose}>Cerrar reproductor externo</button></div>
-  <p>Usa los controles del reproductor oficial. El audio local permanece detenido mientras esté abierto.</p>
-  {!online?<p role="status">Sin conexión. El reproductor externo se ha detenido.</p>:covered?<p role="status">Reproductor detenido mientras hay un diálogo abierto.</p>:suspended?<><p role="status">Reproductor detenido. Pulsa para abrirlo de nuevo.</p><button className="primary" onClick={()=>{setSuspended(false);setRevision(n=>n+1);}}>Volver a abrir reproductor</button></>:<Frame key={revision} media={media} onSuspend={()=>setSuspended(true)}/>}
-  <p><a href={media.url} target="_blank" rel="noreferrer">Abrir en el sitio oficial si no está disponible aquí</a></p>
+ return <section ref={panel} tabIndex={-1} id="external-player" className="panel external-player unified-external" aria-label="Reproductor externo activo">
+  <div className="external-player-heading"><strong>{provider} · reproductor oficial</strong><div className="external-panel-actions"><a href={media.url} target="_blank" rel="noreferrer" aria-label="Abrir en el sitio oficial si no está disponible aquí">Abrir en {provider}</a><button className="secondary" onClick={onClose}>Cerrar reproductor externo</button></div></div>
+  {!online||covered||status==='suspended'?<div className="external-suspended">{online&&!covered&&<button className="primary" onClick={()=>resumeExternal()}>Volver a abrir reproductor</button>}</div>:<Frame key={token} session={session}/>}
  </section>;
 }

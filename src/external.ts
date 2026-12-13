@@ -1,6 +1,6 @@
 import {record,clean} from './model';
 import {parseMusicPage,type MusicPage,type MusicMode} from './youtube-catalog';
-export type ExternalMedia={provider:'audiomack'|'youtube';url:string;embed:string;title:string;artist?:string};
+export type ExternalMedia={provider:'audiomack'|'youtube';url:string;embed:string;title:string;artist?:string;artwork?:string};
 const slug=/^[a-zA-Z0-9_-]{1,180}$/;
 const video=/^[a-zA-Z0-9_-]{11}$/;
 export function externalMedia(value:string):ExternalMedia|undefined{
