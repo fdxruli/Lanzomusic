@@ -4,13 +4,11 @@ import {formatTime} from './model';
 import {musicRelevant,type MusicResult,type MusicMode} from './youtube-catalog';
 
 export interface ExternalSearchRequest {query:string;kind:string;signal:AbortSignal}
-export function ExternalPlayers({query,request,online,nativeBusy,onActiveChange}:{query:string;request:ExternalSearchRequest|null;online:boolean;nativeBusy:boolean;onActiveChange?:(active:boolean)=>void}){
+export function ExternalPlayers({query,request,online,onOpen}:{query:string;request:ExternalSearchRequest|null;online:boolean;onOpen:(media:ExternalMedia)=>string|undefined}){
  const modeFor=(kind:string):MusicMode=>kind==='Artistas'?'artist':kind==='Álbumes'?'album':'song';
- const [link,setLink]=useState(''),[active,setActive]=useState<ExternalMedia>(),[videos,setVideos]=useState<MusicResult[]>([]),[error,setError]=useState(''),[searchError,setSearchError]=useState(''),[busy,setBusy]=useState(false),[enabled,setEnabled]=useState<boolean>(),[reason,setReason]=useState<import('./youtube-catalog').MusicPage['reason']>(),[next,setNext]=useState<string|null>(null),[pages,setPages]=useState(0);
+ const [link,setLink]=useState(''),[videos,setVideos]=useState<MusicResult[]>([]),[error,setError]=useState(''),[searchError,setSearchError]=useState(''),[busy,setBusy]=useState(false),[enabled,setEnabled]=useState<boolean>(),[reason,setReason]=useState<import('./youtube-catalog').MusicPage['reason']>(),[next,setNext]=useState<string|null>(null),[pages,setPages]=useState(0);
  const ctrl=useRef<AbortController|null>(null);
- useEffect(()=>{if(!online||nativeBusy)setActive(undefined);},[online,nativeBusy]);
- useEffect(()=>{onActiveChange?.(!!active);return()=>onActiveChange?.(false);},[active,onActiveChange]);
- const open=(media:ExternalMedia)=>{if(!online||nativeBusy)return;setError('');setActive(media);};
+ const open=(media:ExternalMedia)=>{setError(onOpen(media)??'');};
  async function load(r:ExternalSearchRequest,token?:string){
   if(r.signal.aborted)return;
   ctrl.current?.abort();const c=new AbortController();ctrl.current=c;
@@ -34,8 +32,8 @@ export function ExternalPlayers({query,request,online,nativeBusy,onActiveChange}
  },[request,online]);
  const cancel=()=>{ctrl.current?.abort();ctrl.current=null;setBusy(false);};
  return <section className="panel" aria-label="Fuentes externas"><h2>Reproductores externos</h2><p>Audio o video mediante el reproductor oficial. La disponibilidad depende de la fuente, región y permisos. Sin descarga, cola nativa ni reproducción offline.</p>
- <form className="search" onSubmit={e=>{e.preventDefault();const media=externalMedia(link);if(media)open(media);else setError('Introduce un enlace HTTPS válido de una canción de Audiomack o un video de YouTube.');}}><input aria-label="Enlace de canción o video" placeholder="Pegar enlace de Audiomack o YouTube" value={link} onChange={e=>setLink(e.target.value)}/><button className="secondary" disabled={!online||nativeBusy}>Abrir reproductor</button></form>
- {nativeBusy&&<p>Pausa el reproductor de Lanzo Music para abrir uno externo.</p>}
+ <form className="search" onSubmit={e=>{e.preventDefault();const media=externalMedia(link);if(media)open(media);else setError('Introduce un enlace HTTPS válido de una canción de Audiomack o un video de YouTube.');}}><input aria-label="Enlace de canción o video" placeholder="Pegar enlace de Audiomack o YouTube" value={link} onChange={e=>setLink(e.target.value)}/><button className="secondary">Abrir reproductor</button></form>
+ {error&&<p role="alert">{error}</p>}
  {query.trim()&&online&&<p><a href={'https://www.youtube.com/results?search_query='+encodeURIComponent(query)} target="_blank" rel="noreferrer">Buscar en YouTube (sitio oficial)</a>{' · '}<a href={'https://musicbrainz.org/search?type=recording&query='+encodeURIComponent(query)} target="_blank" rel="noreferrer">Consultar MusicBrainz (solo metadatos)</a></p>}
  {request&&online&&<section aria-label="Resultados externos de YouTube">
  <h3>YouTube Music · {request.kind}</h3>
@@ -49,12 +47,10 @@ export function ExternalPlayers({query,request,online,nativeBusy,onActiveChange}
  {videos.map(v=><article key={v.kind+':'+v.id} data-youtube-id={v.id} aria-label="Resultado externo de YouTube">
  {v.artwork&&<img src={v.artwork} alt="" width={120} loading="lazy" referrerPolicy="no-referrer"/>}<strong>{v.title}</strong><p>{v.kind==='song'?'Canción':v.kind==='video'?'Video (canal, no crédito de artista)':v.kind==='artist'?'Artista':'Álbum'} · YouTube Music</p>
  {v.artists.length>0&&<p>{v.artists.join(', ')}</p>}{v.channel&&<p>{v.channel}</p>}{v.album&&<p>{v.album}</p>}{(v.kind==='song'||v.kind==='video')&&<p>{v.duration===null?'Duración no disponible':formatTime(v.duration)}{v.version?' · '+v.version:''}</p>}
- {v.kind==='song'||v.kind==='video'?<button disabled={!online||nativeBusy} className="secondary" onClick={()=>{const media=externalMedia('https://www.youtube.com/watch?v='+v.id);if(media)open({...media,title:v.title});}}>Abrir reproductor de YouTube</button>:<a href={'https://music.youtube.com/browse/'+encodeURIComponent(v.id)} target="_blank" rel="noreferrer">Ver {v.kind==='artist'?'artista':'álbum'} en YouTube Music</a>}</article>)}
+ {v.kind==='song'||v.kind==='video'?<button className="primary external-play-action" aria-label={'Abrir reproductor de YouTube: '+v.title} onClick={()=>{const media=externalMedia('https://www.youtube.com/watch?v='+v.id);if(media)open({...media,title:v.title,artist:v.artists.join(', ')});else setError('La referencia de YouTube no es válida.');}}>▶ Abrir reproductor de YouTube</button>:<a href={'https://music.youtube.com/browse/'+encodeURIComponent(v.id)} target="_blank" rel="noreferrer">Ver {v.kind==='artist'?'artista':'álbum'} en YouTube Music</a>}</article>)}
  {next&&pages<3&&<button type="button" className="secondary" disabled={busy||request.signal.aborted} onClick={()=>void load(request,next)}>Más resultados de YouTube</button>}
  </section>}
- {error&&<p role="status">{error}</p>}
- {active&&<section aria-label="Reproductor externo activo"><p>{active.title} · {active.provider==='audiomack'?'Audiomack':'YouTube'}</p><button className="secondary" onClick={()=>setActive(undefined)}>Cerrar reproductor externo</button><iframe title={'Reproductor oficial de '+active.provider} src={active.embed} width="100%" height={active.provider==='youtube'?315:252} allow="encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/><p><a href={active.url} target="_blank" rel="noreferrer">Abrir en el sitio oficial si no está disponible aquí</a></p></section>}
- </section>;
+  </section>;
 }
 
 // Explicit, single-query owner diagnostic. Credentials remain in this component's memory only.
