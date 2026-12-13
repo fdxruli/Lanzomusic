@@ -1,20 +1,10 @@
-# QA-LM-CORE-001 · Muse
+# QA diferencial · LM-CORE-002 · candidato v0.2.0
 
-**Objetivo:** aceptar la primera versión personal de Lanzo Music en origen HTTPS estable. **Precondición obligatoria:** repositorio privado con lockfile generado, build exitoso, checks críticos ejecutados y URL productiva confirmada. Mientras no se cumpla, informar BLOCKED, no ejecutar QA sobre un dominio provisional que pueda perder acceso a IndexedDB/OPFS.
+Objetivo: validar únicamente riesgos físicos o de integración no cubiertos por CI. No desplegar ni conectar Vercel. Usar una compilación de la rama fijada a HEAD, en localhost/HTTPS autorizado, con npm 11 y npm ci. No alterar datos de usuarios. Si Muse no puede ejecutar un origen de prueba autorizado, marcar BLOCKED; no desplegar para forzar la prueba.
 
-**Alcance:** escritorio y móvil, sin cuentas, sin modificar otras aplicaciones. Usar archivos de audio propios o legítimamente autorizados; no descargar música comercial sin autorización. No borrar datos del navegador ni cambiar el origen. Registrar URL, versión/commit, navegador, dimensiones, SO y capturas. Reportar PASS/FAIL/BLOCKED/NOT TESTED por escenario, con reproducción exacta del defecto y evidencia.
-
-| Escenario | Aceptación |
-|---|---|
-| LM-01 navegación y diseño | Inicio, búsqueda, biblioteca, ajustes; barra lateral y nav inferior; controles accesibles y teclado; sin desbordamientos. |
-| LM-02 local | Importar dos audios autorizados, revisar metadata, portada y duración; rechazar archivo no musical; reproducir y cambiar de vista sin detener audio. |
-| LM-03 cola | Siguiente/anterior, aleatorio sin repetir inmediatamente, repeat one/all, seek, pause/resume; no duplicar historial por reanudación. |
-| LM-04 persistencia | Favorito, playlist, historial; reiniciar y comprobar que se conservan; exportar JSON y revisar sin exponer audio. |
-| LM-05 offline | Tras SW ready, cerrar, desconectar, abrir y reproducir copia; sin conexión mostrar errores controlados de streaming. |
-| LM-06 Audius | Buscar pista real no restringida; reproducir completa, comparar duración; probar error de acceso sin simular éxito ni descargar. |
-| LM-07 Jamendo | Si hay Client ID propio: buscar, reproducir, probar cancelación y descarga permitida; no mostrar descarga para pistas prohibidas; reproducir offline. Si falta ID, confirmar deshabilitado y marcar integración BLOCKED. |
-| LM-08 almacenamiento | Consultar cuota y persistencia, verificar biblioteca, confirmar eliminación solo de copia de prueba autorizada; conservar playlist y metadata. No provocar pérdida de datos. |
-| LM-09 PWA | Instalar con navegador compatible, actualización controlada conserva biblioteca y audio; no borrar almacenamiento para forzarla. |
-| LM-10 físico | Android/iOS: pantalla bloqueada, Media Session, Bluetooth, llamadas y suspensión; registrar por dispositivo sin prometer continuidad. |
-
-**Restricciones:** no modificar código, no usar herramientas de desarrollo para fabricar resultados ni credenciales; no ejecutar cobros; no simular pruebas físicas. **Entregable:** reporte único diferencial con fallos reales y bloqueos; no repetir escenarios que tengan evidencia concluyente para el mismo build.
+- Verificar versión/commit, instalación PWA, apertura offline después de cerrar navegador, actualización conservando archivos y biblioteca.
+- En Android e iOS físicos: reproducir una pista local autorizada, bloquear pantalla, pausar/reanudar con controles del sistema, Bluetooth, interrupción por llamada y suspensión. Registrar plataforma, navegador y limitaciones.
+- Audius: buscar una pista pública con permiso explícito, verificar reproducción real y descarga oficial, cancelar otra descarga permitida, reproducir la copia sin red. No descargar pistas restringidas ni usar proxies. Si el proveedor exige sesión o CORS bloquea, anotar respuesta y no sortearla.
+- Jamendo: solo si se dispone de Client ID legítimo; verificar búsqueda, streaming, licencia, descarga oficial y denegación por pista. Sin credencial: NOT TESTED.
+- Verificar navegación por teclado/foco y lector de pantalla; volumen, cola restaurada en pausa; dos pestañas, suspensión de una escritura y reanudación. Usar datos sintéticos y propios. No borrar almacenamiento ni forzar migración destructiva.
+- Reportar un único resultado diferencial PASS/FAIL/BLOCKED/NOT TESTED con evidencia, entorno y alcance. Reutilizar resultados de GitHub Actions de la misma revisión. No fusionar automáticamente.

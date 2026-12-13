@@ -42,3 +42,37 @@ test('restaurar dos veces conserva playlist e historial únicos',async({page})=>
  await page.getByRole('button',{name:'Playlists',exact:true}).click();
  await expect(page.getByRole('button',{name:'Lista QA (1)',exact:true})).toHaveCount(1);
 });
+
+test('dos pestañas no crean copias duplicadas',async({page,context})=>{
+ const other=await context.newPage();await Promise.all([page.goto('/'),other.goto('/')]);
+ const input={name:'Compartido.wav',mimeType:'audio/wav',buffer:wav()};
+ await Promise.all([page.locator('input[type=file]').first().setInputFiles(input),other.locator('input[type=file]').first().setInputFiles(input)]);
+ for(const p of [page,other])await expect(p.getByRole('status').filter({hasText:'archivo(s) importado(s)'})).toBeVisible();
+ await page.reload();await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();
+ await expect(page.getByRole('button',{name:'Reproducir Compartido',exact:true})).toHaveCount(1);
+ await other.close();
+});
+test('migración aditiva conserva biblioteca Dexie v1',async({page})=>{
+ await page.route('**/seed-v1',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Seed v1</title>'}));
+ await page.goto('/seed-v1');
+ await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+  const req=indexedDB.open('lanzo-music',10);req.onerror=()=>reject(req.error);
+  req.onupgradeneeded=()=>{
+   const db=req.result;
+   const tracks=db.createObjectStore('tracks',{keyPath:'id'});tracks.createIndex('source','source');
+   const files=db.createObjectStore('files',{keyPath:'trackId'});files.createIndex('key','key');
+   const fav=db.createObjectStore('favorites',{keyPath:'trackId'});
+   const playlists=db.createObjectStore('playlists',{keyPath:'id'});
+   const history=db.createObjectStore('history',{keyPath:'id',autoIncrement:true});history.createIndex('trackId','trackId');history.createIndex('playedAt','playedAt');
+   const t={id:'local:legacy',source:'local',remoteId:'legacy',title:'Legado QA',artist:'QA',album:'',duration:2,full:true,downloadable:false};
+   tracks.add(t);fav.add({trackId:t.id});playlists.add({id:'legacy-list',name:'Lista anterior',tracks:[t.id]});history.add({trackId:t.id,playedAt:123456789});
+  };
+  req.onsuccess=()=>{req.result.close();resolve();};
+ }));
+ await page.goto('/');
+ await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Favoritos',exact:true}).click();await expect(page.getByRole('button',{name:'Reproducir Legado QA'})).toBeVisible();
+ await page.getByRole('button',{name:'Historial',exact:true}).click();await expect(page.getByRole('button',{name:'Reproducir Legado QA'})).toBeVisible();
+ await page.getByRole('button',{name:'Playlists',exact:true}).click();await expect(page.getByRole('button',{name:'Lista anterior (1)'})).toBeVisible();
+ await expect.poll(async()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open('lanzo-music');req.onerror=()=>reject(req.error);req.onsuccess=()=>{resolve(req.result.version);req.result.close();};}))).toBe(20);
+});
