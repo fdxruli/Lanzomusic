@@ -1,0 +1,3 @@
+import {describe,it,expect} from 'vitest';
+import {publicAudiusDownload} from '../src/providers';
+describe('permiso público Audius',()=>{it('requiere autorización explícita',()=>{expect(publicAudiusDownload({})).toBe(false);expect(publicAudiusDownload({is_downloadable:true})).toBe(true);});it('rechaza restricciones',()=>{expect(publicAudiusDownload({is_downloadable:true,is_download_gated:true})).toBe(false);expect(publicAudiusDownload({is_downloadable:true,download_conditions:{purchase:{}}})).toBe(false);expect(publicAudiusDownload({is_downloadable:true,allowed_api_keys:['restricted']})).toBe(false);});});
