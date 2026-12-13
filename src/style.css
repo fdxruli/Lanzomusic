@@ -23,3 +23,6 @@ dialog.overlay{width:100%;height:100%;max-width:none;max-height:none;margin:0;bo
 @media(max-height:520px) and (orientation:landscape){.external-mode main{padding-top:2px}.unified-external{grid-template-columns:minmax(200px,356px) minmax(0,1fr);gap:6px}.unified-external .external-frame-host{grid-row:1;grid-column:1}.unified-external .external-player-heading{grid-row:1;grid-column:2;display:grid}.external-mode .page-content{padding-top:4px}}
 
 .direct-source-form{display:grid;gap:8px;max-width:620px;margin:12px 0}.direct-source-form label:not(.direct-consent){display:grid;gap:3px}.direct-source-form input:not([type=checkbox]),.direct-source-form select{width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:#0b1214;color:inherit}.direct-consent{display:flex;gap:8px;align-items:flex-start}.direct-consent input{flex:none;margin-top:5px}.direct-source-form button{justify-self:start}
+
+/* Direct status occupies its own line instead of squeezing the mobile timeline. */
+@media(max-width:760px){.player.direct-mode .play-center{flex-wrap:wrap}.player.direct-mode .progress{flex:1;min-width:92px}.player.direct-mode .external-status{flex-basis:100%;text-align:left;padding:2px 4px}}
