@@ -17,6 +17,16 @@ describe('YouTube Data API (simulación, no evidencia de cobertura)',()=>{
   expect(await searchYoutubeCatalog('Elías Medina',null,'',new AbortController().signal,mocked)).toEqual({enabled:false,items:[],nextPageToken:null});expect(mocked).not.toHaveBeenCalled();
   await expect(searchYoutubeCatalog('Elías Medina',null,'test-only',new AbortController().signal,mocked)).rejects.toMatchObject({status:429});
  });
+ it('propaga cancelación y no consulta detalles después de abortar',async()=>{
+  const c=new AbortController();
+  const mocked=vi.fn(async(_input:URL|RequestInfo,init?:RequestInit)=>{
+   expect(init?.signal).toBe(c.signal);
+   c.abort();
+   throw c.signal.reason;
+  });
+  await expect(searchYoutubeCatalog('Elías Medina',null,'test-only',c.signal,mocked)).rejects.toMatchObject({name:'AbortError'});
+  expect(mocked).toHaveBeenCalledTimes(1);
+ });
  it('ruta inactiva por defecto y rechazo de origen cruzado',async()=>{
   const previous=process.env.YOUTUBE_SEARCH_ENABLED;process.env.YOUTUBE_SEARCH_ENABLED='0';
   try{const r=await GET(new Request('https://example.test/api/youtube-search?q=Elias'));expect(await r.json()).toEqual({enabled:false,items:[],nextPageToken:null});expect(r.headers.get('cache-control')).toBe('no-store');expect((await GET(new Request('https://example.test/api/youtube-search?q=Elias',{headers:{'sec-fetch-site':'cross-site'}}))).status).toBe(403);}finally{if(previous===undefined)delete process.env.YOUTUBE_SEARCH_ENABLED;else process.env.YOUTUBE_SEARCH_ENABLED=previous;}

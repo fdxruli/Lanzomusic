@@ -29,5 +29,10 @@
     "deploymentEnabled": {
       "fix/lm-search-001": false
     }
+  },
+  "functions": {
+    "api/youtube-search.ts": {
+      "supportsCancellation": true
+    }
   }
 }
