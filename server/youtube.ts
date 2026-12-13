@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {Innertube} from 'youtubei.js';
-import {array,clean,normalize,record} from '../src/model';
-import {artworkUrl,musicRelevant,parseMusicResult,type MusicMode,type MusicPage,type MusicResult} from '../src/youtube-catalog';
+import {array,clean,normalize,record} from '../src/model.js';
+import {artworkUrl,musicRelevant,parseMusicResult,type MusicMode,type MusicPage,type MusicResult} from '../src/youtube-catalog.js';
 
 export class YoutubeFailure extends Error {
  constructor(public readonly status:number,public readonly code:'ACCESS_BLOCKED'|'PROVIDER_ERROR'|'CURSOR_EXPIRED',message:string){super(message);}

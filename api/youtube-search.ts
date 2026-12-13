@@ -1,5 +1,5 @@
-import {accessAuthorized,searchYoutubeCatalog,YoutubeFailure} from '../server/youtube';
-import {validMode,validPageToken,type MusicPage} from '../src/youtube-catalog';
+import {accessAuthorized,searchYoutubeCatalog,YoutubeFailure} from '../server/youtube.js';
+import {validMode,validPageToken,type MusicPage} from '../src/youtube-catalog.js';
 
 const ttl=3*60_000,maxCache=60,maxPerMinute=15,maxInFlight=3;
 const cache=new Map<string,{expires:number;page:MusicPage}>();

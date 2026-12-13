@@ -44,6 +44,9 @@ jobs:
       - name: Unit tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm test
+      - name: Native Node ESM backend smoke
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:serverless
       - name: Build
         id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

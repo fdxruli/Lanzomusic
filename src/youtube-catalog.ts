@@ -1,4 +1,4 @@
-import {array,clean,normalize,record,searchScore,versionOf,type Track} from './model';
+import {array,clean,normalize,record,searchScore,versionOf,type Track} from './model.js';
 
 export type MusicKind='song'|'video'|'artist'|'album';
 export type MusicMode='song'|'artist'|'album'|'suggestions';
