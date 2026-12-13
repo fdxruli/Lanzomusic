@@ -1,13 +1,12 @@
-# Lanzo Music · LM-CORE-001 · v0.1.0
+# Lanzo Music · LM-CORE-002 · candidato v0.2.0
 
-Candidato de código fuente inicial, **no aprobado para producción**. Monolito modular cliente, sin cuentas, backend ni telemetría. No contiene música de terceros ni secretos. No se pudo instalar npm ni generar un lockfile auténtico en el entorno de entrega; las versiones directas están fijadas, pero su resolución y compatibilidad conjunta aún requieren ejecución real.
+Candidato de estabilización, **no aprobado para producción**. Monolito modular cliente, sin cuentas, backend ni telemetría. No contiene música de terceros ni secretos. La rama de estabilización incluye lockfile auténtico generado en GitHub Actions. La entrega no está desplegada ni fusionada.
 
 ## Arranque y validación
 
-Node 22.12+ y npm 10+. En la carpeta extraída, con acceso a registry.npmjs.org:
+Node 22.12+ y npm 11.21.3 (fijado por CI). En la carpeta extraída, con acceso a registry.npmjs.org:
 
 ```sh
-npm install --package-lock-only
 npm ci
 npm audit
 npm run typecheck
@@ -19,11 +18,11 @@ npm run e2e
 npm run dev
 ```
 
-Revisar el resultado de `npm audit` y no ejecutar correcciones masivas automáticas. Versionar el `package-lock.json` generado realmente. No publicar si falla el build o los flujos críticos. Para ensayar Service Worker usar `npm run preview` después del build, no el servidor de desarrollo. HTTPS o localhost para OPFS y Service Worker.
+Revisar el resultado de `npm audit` y no ejecutar correcciones masivas automáticas. El lockfile está versionado; regenerarlo solo si cambian dependencias. No publicar si falla el build o los flujos críticos. Para ensayar Service Worker usar `npm run preview` después del build, no el servidor de desarrollo. HTTPS o localhost para OPFS y Service Worker.
 
 ## Proveedores
 
-- **Audius:** REST oficial `https://api.audius.co/v1/`; consulta pública `app_name=Lanzo Music`. API key pública propia opcional (`VITE_AUDIUS_API_KEY`); jamás bearer token. Revalida la autorización de streaming completo al iniciar; no reproduce contenido gated, no ofrece previews ni descarga Audius en esta versión. Si la API exige clave o CORS bloquea la llamada, muestra error; no usa proxy. No se ha comprobado conectividad real desde navegador.
+- **Audius:** REST oficial `https://api.audius.co/v1/`; consulta pública `app_name=Lanzo Music`. API key pública propia opcional (`VITE_AUDIUS_API_KEY`); jamás bearer token. Revalida la autorización de streaming completo al iniciar; no reproduce contenido gated, no ofrece previews; descarga por endpoint oficial solo si la pista autoriza explícitamente descarga pública sin condiciones. No se infiere licencia de redistribución. Si la API exige clave o CORS bloquea la llamada, muestra error; no usa proxy. No se ha comprobado conectividad real desde navegador.
 - **Jamendo:** deshabilitado sin `VITE_JAMENDO_CLIENT_ID` propio. Configurarlo en `.env.local` (copiar `.env.example`). Consulta `tracks`, usa `audio` para streaming, y `audiodownload` únicamente después de reconsultar ID y comprobar `audiodownload_allowed === true` y una licencia Creative Commons reconocida. La API documenta `tracks/file`, pero la descarga usa la URL oficial `audiodownload` entregada por `tracks`; no extrae audio del stream. Uso personal no comercial; revisar términos al registrar aplicación. La licencia de la pista se guarda con sus metadatos. CORS y flujo completo no verificados.
 - **Local:** importación de archivos del dispositivo, metadatos y portada mediante `music-metadata`, sin subida; la capacidad real de decodificar un formato depende del navegador.
 - **MusicBrainz:** no implementado; se reserva como enriquecimiento opcional posterior, sin mezclar su catálogo con derechos de reproducción.
@@ -32,11 +31,11 @@ Documentación consultada 12/12/2026: https://docs.audius.co/api/ · https://doc
 
 ## Estructura
 
-`model.ts`: contratos, normalización, cola; `providers.ts`: adaptadores; `db.ts`: Dexie autoridad persistente; `storage.ts`: OPFS/fallback, digest y cuota; `metadata.ts`: parser; `downloads.ts`: descarga cancelable, tamaño y validación; `playback.ts`: audio único, estado y Media Session; `portability.ts`: exportación/restauración; `pwa.ts`: registro Workbox; `main.tsx` y `style.css`: interfaz. Zustand no es almacenamiento duradero. La cola y preferencias del reproductor son de sesión. La biblioteca, favoritos, historial y playlists se guardan en IndexedDB.
+`model.ts`: contratos, normalización, cola; `providers.ts`: adaptadores; `db.ts`: Dexie autoridad persistente; `storage.ts`: OPFS/fallback, digest y cuota; `metadata.ts`: parser; `downloads.ts`: descarga cancelable, tamaño y validación; `playback.ts`: audio único, estado y Media Session; `portability.ts`: exportación/restauración; `pwa.ts`: registro Workbox; `main.tsx` y `style.css`: interfaz. Zustand no es almacenamiento duradero. La cola, posición, preferencias y ciclo shuffle se persisten en IndexedDB; se restaura en pausa. La biblioteca, favoritos, historial y playlists se guardan en IndexedDB.
 
-Archivos OPFS con nombres únicos, verificación SHA-256 antes de publicar el registro Dexie, fallback Blob IndexedDB. No se registra un archivo parcialmente recibido. Se limita cada archivo a 200 MiB (procesamiento en memoria; móviles de poca RAM pueden necesitar límites menores). Se verifica integridad al abrir audio y mediante conciliación de biblioteca; no se eliminan automáticamente los archivos huérfanos ni dañados, para evitar pérdida de datos. La conciliación de huérfanos y concurrencia multi-pestaña no está cerrada. El digest verifica identidad de bytes locales, no autenticidad del proveedor. Una descarga sin Content-Length no puede demostrar completitud respecto a origen mediante longitud; se exige parseo de audio, pero no hay checksum del proveedor. No se cachean streams por Service Worker. Actualización bajo acción del usuario, bloqueada mientras se reproduce, importa o descarga. Un cambio de dominio crea otro almacenamiento.
+Archivos OPFS con nombres únicos, verificación SHA-256 antes de publicar el registro Dexie, fallback Blob IndexedDB. No se registra un archivo parcialmente recibido. Límite de 200 MiB en OPFS con escritura progresiva y SHA-256 incremental; fallback IndexedDB limitado a 32 MiB. Se verifica integridad al abrir audio y en conciliación profunda manual; el inicio verifica tamaños; no se eliminan automáticamente los archivos huérfanos ni dañados, para evitar pérdida de datos. Las escrituras y descargas usan leases por pista en Dexie; la limpieza de huérfanos tras cierre abrupto queda pendiente. El digest verifica identidad de bytes locales, no autenticidad del proveedor. Una descarga sin Content-Length no puede demostrar completitud respecto a origen mediante longitud; se exige parseo de audio, pero no hay checksum del proveedor. No se cachean streams por Service Worker. Actualización bajo acción del usuario, bloqueada mientras se reproduce, importa o descarga. Un cambio de dominio crea otro almacenamiento.
 
-El respaldo JSON incluye historial como información exportada, pero restaura únicamente metadatos, favoritos y playlists (no audio ni historial). Las playlists restauradas se agregan con nuevos IDs. Se recomienda guardar los archivos originales. Si el navegador limpia el almacenamiento, no hay nube que recupere audios. Búsqueda de artistas/álbumes por agrupación de pistas obtenidas, no catálogo independiente exhaustivo. Las carátulas remotas requieren red, las embebidas locales se mantienen. No hay matching automático entre grabaciones de distintos proveedores. Shuffle elige otra pista al azar; no garantiza recorrer toda la cola antes de repetir. No hay focus trap completo aún: Escape y foco visible implementados, QA de accesibilidad pendiente.
+El respaldo JSON incluye historial como información exportada, pero restaura metadatos, favoritos, playlists por ID e historial por pista y fecha (no audio). Se recomienda guardar los archivos originales. Si el navegador limpia el almacenamiento, no hay nube que recupere audios. Búsqueda de artistas/álbumes por agrupación de pistas obtenidas, no catálogo independiente exhaustivo. Las carátulas remotas requieren red, las embebidas locales se mantienen. No hay matching automático entre grabaciones de distintos proveedores. Shuffle usa un ciclo sin repetición y navegación por historial. Diálogos nativos y foco restaurado; QA de accesibilidad pendiente.
 
 ## Código abierto evaluado
 
@@ -44,8 +43,8 @@ Cadence (MIT; Next.js, referencia conceptual de Audius y no cachear streaming), 
 
 ## Publicación
 
-Cuenta GitHub `fdxruli` confirmada; `fdxruli/lanzo-music` devolvió 404 y búsqueda sin coincidencias visibles. El conector no expone creación de repositorios. Crear repositorio privado vacío (sin inicializar README si se sube este proyecto), luego subir código con lockfile validado. Vercel cuenta accesible, proyecto `lanzo-music` 404. No se creó ni desplegó proyecto, ni se contrató servicio. Importar desde GitHub en Hobby **solo si** condiciones de uso personal y límites vigentes lo permiten. Framework Vite, build `npm run build`, salida `dist`. Configurar un dominio permanente `*.vercel.app` y evitar cambiar de origen. No habilitar funciones de pago. No se garantiza costo cero si se exceden límites; no se ha generado gasto por esta entrega.
+Repositorio público https://github.com/fdxruli/Lanzomusic. Línea base original LM-CORE-001 en main; correcciones LM-CORE-002 en rama independiente y PR #1. No hay conexión ni despliegue a Vercel o Supabase. No se ha elegido licencia de distribución. No fusionar hasta revisar evidencia y QA residual.
 
 ## Evidencias y QA
 
-Ver `VALIDACION.md` y `QA-MUSE.md`. La aceptación global queda **BLOCKED** por instalación y falta de pruebas en navegador. El proyecto no contiene un lockfile inventado ni un binario construido sin dependencias.
+Ver `VALIDACION.md` y `QA-MUSE.md`. La evidencia automatizada está en GitHub Actions. Las pruebas físicas de iOS, Bluetooth y pantalla bloqueada siguen pendientes; no se ha aprobado un despliegue.
