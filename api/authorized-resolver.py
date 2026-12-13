@@ -45,6 +45,7 @@ CACHE = {}
 BRANCH = "fix/lm-playback-002"
 ALIAS = "lanzo-music-git-fix-lm-playback-002-fdxrulis-projects.vercel.app"
 UA = "LanzoMusic/0.2 (authorized CC0 audio pilot; https://github.com/fdxruli/Lanzomusic)"
+WORKER = "import json\nimport sys\nimport urllib.request\nfrom urllib.parse import unquote, urlsplit\nfrom yt_dlp import YoutubeDL\nfrom yt_dlp.networking.common import Response\nfrom yt_dlp.networking.exceptions import RequestError\n\nurl, ua = sys.argv[1:]\nexpected = urlsplit(url)\n\nclass NoRedirect(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        return None\n\n# No inherited proxy settings; redirects and every non-registered request are rejected.\nopener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())\nopened = []\nclass RestrictedYDL(YoutubeDL):\n    def urlopen(self, req):\n        target = req if isinstance(req, str) else req.url\n        p = urlsplit(target)\n        if (p.scheme != \"https\" or p.netloc != \"upload.wikimedia.org\"\n                or p.query or p.fragment or unquote(p.path) != unquote(expected.path)\n                or getattr(req, \"method\", \"GET\") != \"GET\"):\n            raise RequestError(\"Unregistered transport\")\n        try:\n            res = opener.open(urllib.request.Request(url, headers={\n                \"User-Agent\": ua, \"Accept-Encoding\": \"identity\",\n                \"Range\": \"bytes=0-1023\"\n            }), timeout=5)\n        except Exception as exc:\n            raise RequestError(\"Authorized source unavailable\", cause=exc) from None\n        if res.status not in (200,206) or res.headers.get_content_type() not in (\"audio/mpeg\",\"audio/mp3\",\"audio/x-mpeg\"):\n            res.close()\n            raise RequestError(\"Unexpected media type\")\n        opened.append(res)\n        # GenericIE detects direct audio from Content-Type. Only a bounded Range\n        # request is opened; no output file or transcoding is produced.\n        return Response(res, url, dict(res.headers.items()), res.status)\n\nopts = {\"quiet\": True, \"no_warnings\": True, \"skip_download\": True,\n        \"noplaylist\": True, \"cachedir\": False, \"socket_timeout\": 5,\n        \"extractor_retries\": 0, \"retries\": 0, \"allowed_extractors\": [\"generic\"]}\ntry:\n    with RestrictedYDL(opts) as ydl:\n        info = ydl.extract_info(url, download=False, ie_key=\"Generic\")\n        print(json.dumps({k: info.get(k) for k in (\"url\",\"ext\",\"extractor_key\",\"direct\")}))\nfinally:\n    for res in opened:\n        res.close()\n"
 
 class ResolverError(Exception):
     def __init__(self, status, code):
@@ -102,15 +103,12 @@ def resolve(track_id):
         if version("yt-dlp") != VERSION:
             raise ResolverError(503, "VERSION_MISMATCH")
         # Fixed URL, generic extractor only, no shell, no cookies, no downloads.
-        cmd = [sys.executable, "-m", "yt_dlp", "--ignore-config",
-               "--use-extractors", "generic", "--force-generic-extractor",
-               "--skip-download", "--dump-single-json", "--no-playlist",
-               "--no-cache-dir", "--no-warnings", "--socket-timeout", "5",
-               "--retries", "0", "--extractor-retries", "0",
-               "--user-agent", UA, "--", source["url"]]
+        cmd = [sys.executable, "-c", WORKER, source["url"], UA]
+        child_env = {key: os.environ[key] for key in ("PATH","LANG","LC_ALL","SSL_CERT_FILE","SSL_CERT_DIR") if key in os.environ}
+        child_env.update(PYTHONPATH=os.pathsep.join(sys.path), PYTHONNOUSERSITE="1", HOME="/tmp")
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=9,
-                                    check=False, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+                                    check=False, env=child_env)
         except subprocess.TimeoutExpired:
             raise ResolverError(504, "RESOLUTION_TIMEOUT") from None
         if result.returncode != 0 or len(result.stdout) > 262144:
@@ -120,7 +118,7 @@ def resolve(track_id):
         except (TypeError, ValueError):
             raise ResolverError(502, "INVALID_RESOLUTION") from None
         if (not isinstance(info, dict) or not same_resource(info.get("url"), source["url"])
-                or info.get("ext") != "mp3" or info.get("extractor_key") != "Generic"):
+                or info.get("ext") != "mp3" or info.get("extractor_key") != "Generic" or info.get("direct") is not True):
             raise ResolverError(502, "UNAPPROVED_MEDIA")
         value = {"id": track_id, "url": source["url"], "format": "mp3", "version": VERSION}
         CACHE[track_id] = {"value": value, "deadline": time.monotonic()+TTL}

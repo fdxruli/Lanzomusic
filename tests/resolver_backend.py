@@ -29,11 +29,13 @@ class Tests(unittest.TestCase):
 
     def test_cache_and_timeout(self):
         u = m.SOURCES["goldberg-01"]["url"]
-        good = subprocess.CompletedProcess([],0,json.dumps({"url":u,"ext":"mp3","extractor_key":"Generic"}),"")
+        good = subprocess.CompletedProcess([],0,json.dumps({"url":u,"ext":"mp3","extractor_key":"Generic","direct":True}),"")
         with patch.object(m,"version",return_value=m.VERSION), patch.object(m.subprocess,"run",return_value=good) as run:
             self.assertFalse(m.resolve("goldberg-01")["cached"])
             self.assertTrue(m.resolve("goldberg-01")["cached"])
             self.assertEqual(run.call_count,1)
+            self.assertEqual(run.call_args.args[0][-2],u)
+            self.assertNotIn('VERCEL_OIDC_TOKEN',run.call_args.kwargs['env'])
             m.CACHE["goldberg-01"]["deadline"]=0
             m.resolve("goldberg-01")
             self.assertEqual(run.call_count,2)
