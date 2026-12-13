@@ -94,7 +94,7 @@ export const playbackActions={
  repeat(){const s=current();if(!s){native.cycleRepeat();return;}if(s.media.provider==='youtube')update(s.token,{repeat:s.repeat==='off'?'all':s.repeat==='all'?'one':'off'});}
 };
 export function playbackView(p:ReturnType<typeof native.usePlayer.getState>,s:ExternalSession|undefined,online:boolean){
- if(!s)return {track:p.track,source:p.track?(p.track.source==='local'?'Local':p.track.source==='audius'?'Audius':p.track.source==='direct'?'Audio directo':'Jamendo'):'',position:p.position,duration:p.duration,playing:p.playing,shuffle:p.shuffle,repeat:p.repeat,canToggle:!!p.track&&!p.loading,canSeek:!!p.track,canNext:true,canPrevious:true,canShuffle:true,canRepeat:true};
+ if(!s)return {track:p.track,source:p.track?(p.track.source==='local'?'Local':p.track.source==='audius'?'Audius':p.track.source==='direct'?'Audio directo':p.track.source==='navidrome'?'Navidrome':'Jamendo'):'',position:p.position,duration:p.duration,playing:p.playing,shuffle:p.shuffle,repeat:p.repeat,canToggle:!!p.track&&!p.loading,canSeek:!!p.track,canNext:true,canPrevious:true,canShuffle:true,canRepeat:true};
  const yt=s.media.provider==='youtube',queue=yt&&online,ready=yt&&s.ready&&online;
  return {track:s.media,source:yt?'YouTube':'Audiomack',position:s.position,duration:s.duration,playing:s.status==='playing'||s.status==='buffering',shuffle:s.shuffle,repeat:s.repeat,canToggle:ready||yt&&online&&s.status==='suspended',canSeek:ready&&s.duration>0,canNext:queue&&(s.shuffle?s.cycle.cursor+1<s.cycle.past.length||s.cycle.remaining.length>0||s.repeat==='all':s.index+1<s.queue.length||s.repeat==='all'),canPrevious:queue&&(ready||s.index>0||s.cycle.cursor>0),canShuffle:queue&&s.queue.length>1,canRepeat:queue};
 }
