@@ -1,5 +1,10 @@
 import {test,expect} from '@playwright/test';
 test('audio propio HTTP real: transporte nativo, seek, pausa, fin y error',async({page,context},testInfo)=>{
+ await page.addInitScript(()=>{
+  // Observe the real HTMLAudioElement, without simulating its media behavior.
+  const NativeAudio=window.Audio;
+  window.Audio=new Proxy(NativeAudio,{construct(target,args){const audio=Reflect.construct(target,args) as HTMLAudioElement;const w=window as unknown as {qaAudio?:HTMLAudioElement;qaAudioEvents?:string[]};w.qaAudio=audio;w.qaAudioEvents=[];for(const name of ['playing','pause','seeked','ended','error'])audio.addEventListener(name,()=>w.qaAudioEvents!.push(name));return audio;}});
+ });
  await page.goto('/');
  await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
  const section=page.getByRole('region',{name:'Audio directo autorizado'}),footer=page.locator('footer.player');
@@ -19,13 +24,16 @@ test('audio propio HTTP real: transporte nativo, seek, pausa, fin y error',async
  await expect(state).toHaveAttribute('data-playback-state','playing');const elapsed=Math.round(performance.now()-startedAt);await expect(page.locator('iframe')).toHaveCount(0);
  await expect.poll(async()=>Number(await slider.inputValue())).toBeGreaterThan(0);console.log('LM-PB003 '+JSON.stringify({profile:testInfo.project.name,source:'same-origin own WAV',httpStatus:response.status(),formToPlayingMs:elapsed,position:Number(await slider.inputValue()),duration:await slider.getAttribute('max')}));
  await footer.getByRole('button',{name:'Pausar',exact:true}).click();await expect(state).toHaveAttribute('data-playback-state','paused');
- await slider.fill('2');await expect.poll(async()=>Number(await slider.inputValue())).toBeGreaterThanOrEqual(1.9);
+ await slider.fill('2');
+ await expect.poll(()=>page.evaluate(()=>{const a=(window as unknown as {qaAudio:HTMLAudioElement}).qaAudio;return a.seeking?-1:a.currentTime;})).toBeGreaterThanOrEqual(1.9);
+ await expect.poll(async()=>Number(await slider.inputValue())).toBeGreaterThanOrEqual(1.9);
  await footer.getByRole('button',{name:'Reproducir',exact:true}).click();await expect(state).toHaveAttribute('data-playback-state','playing');
  await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();await expect(state).toHaveAttribute('data-playback-state','playing');
  await expect(footer.getByText('Tono directo QA',{exact:true})).toBeVisible();await slider.fill('5');
  await expect(state).toHaveAttribute('data-playback-state','ended');await expect.poll(async()=>Number(await slider.inputValue())).toBeGreaterThanOrEqual(5.8);
+ await expect.poll(()=>page.evaluate(()=> (window as unknown as {qaAudioEvents:string[]}).qaAudioEvents)).toEqual(expect.arrayContaining(['playing','pause','seeked','ended']));
  await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();await section.getByText('Añadir fuente directa',{exact:true}).click();
- await add('/authorized-audio/no-existe.wav','Audio inválido QA');await expect(footer.locator('[role=alert]')).toContainText('MediaError');console.log('LM-PB003 ERROR '+testInfo.project.name+' '+await footer.locator('[role=alert]').innerText());
+ await add('/authorized-audio/no-existe.wav','Audio inválido QA');await expect(footer.locator('[role=alert]')).toContainText('MediaError');console.log('LM-PB003 ERROR '+testInfo.project.name+' '+await footer.locator('[role=alert]').innerText());await expect.poll(()=>page.evaluate(()=> (window as unknown as {qaAudioEvents:string[]}).qaAudioEvents)).toContain('error');
  await section.getByRole('button',{name:'Reproducir audio directo Tono directo QA'}).click();await expect(state).toHaveAttribute('data-playback-state','playing');
  await context.setOffline(true);await expect(footer.locator('[role=alert]')).toContainText('Sin conexión');await expect(state).toHaveAttribute('data-playback-state','error');
  await context.setOffline(false);await page.reload();await expect(footer.getByText('Tono directo QA',{exact:true})).toHaveCount(0);
