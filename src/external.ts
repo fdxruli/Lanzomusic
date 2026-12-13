@@ -1,5 +1,5 @@
 import {record,clean} from './model';
-import {parseYoutubePage,type YoutubePage} from './youtube-catalog';
+import {parseMusicPage,type MusicPage,type MusicMode} from './youtube-catalog';
 export type ExternalMedia={provider:'audiomack'|'youtube';url:string;embed:string;title:string;artist?:string};
 const slug=/^[a-zA-Z0-9_-]{1,180}$/;
 const video=/^[a-zA-Z0-9_-]{11}$/;
@@ -15,12 +15,11 @@ export function externalMedia(value:string):ExternalMedia|undefined{
  if(!video.test(id))return;return {provider:'youtube',url:'https://www.youtube.com/watch?v='+id,embed:'https://www.youtube.com/embed/'+id,title:'Enlace de YouTube'};
  }catch{/* invalid URL */}
 }
-export async function youtubeSearch(q:string,signal:AbortSignal,pageToken?:string):Promise<YoutubePage>{
- const params=new URLSearchParams({q,...(pageToken?{pageToken}:{})});
+export async function youtubeSearch(q:string,signal:AbortSignal,mode:MusicMode='song',pageToken?:string):Promise<MusicPage>{
+ const params=new URLSearchParams({q,mode,...(pageToken?{pageToken}:{})});
  const response=await fetch('/api/youtube-search?'+params,{signal,credentials:'omit',cache:'no-store'});
- // Static Vite preview/dev has no function runtime. The native sources still work.
- if(response.status===404||(response.ok&&!response.headers.get('content-type')?.includes('application/json')))return {enabled:false,items:[],nextPageToken:null};
+ if(response.status===404||(response.ok&&!response.headers.get('content-type')?.includes('application/json')))return {enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'BACKEND_UNAVAILABLE'};
  const data=await response.json().catch(()=>null);
- if(!response.ok)throw Error(clean(record(data).error,'YouTube no disponible (HTTP '+response.status+').'));
- return parseYoutubePage(data);
+ if(!response.ok)throw Error(clean(record(data).error,'YouTube Music no disponible (HTTP '+response.status+').'));
+ return parseMusicPage(data);
 }

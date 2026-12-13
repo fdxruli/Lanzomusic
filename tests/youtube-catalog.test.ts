@@ -1,34 +1,34 @@
 import {describe,it,expect,vi} from 'vitest';
-import {durationSeconds,parseYoutubePage} from '../src/youtube-catalog';
-import {searchYoutubeCatalog} from '../server/youtube';
+import {musicRelevant,parseMusicPage,musicalVersion} from '../src/youtube-catalog';
+import {normalizeMusicItem,normalizeMusicRows,normalizeSuggestions,searchYoutubeCatalog} from '../server/youtube';
 import {GET} from '../api/youtube-search';
-const ids=['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc'];
-const details=(id:string,title:string,channelTitle:string,embeddable=true)=>({id,snippet:{title,channelTitle,categoryId:'10',liveBroadcastContent:'none',thumbnails:{high:{url:'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg'}}},status:{embeddable,privacyStatus:'public'},contentDetails:{duration:'PT2M37S'}});
-describe('YouTube Data API (simulación, no evidencia de cobertura)',()=>{
- it('normaliza duración y no inventa metadatos',()=>{expect(durationSeconds('PT1H2M3S')).toBe(3723);expect(durationSeconds('PT0S')).toBeNull();expect(durationSeconds('bad')).toBeNull();});
- it('consulta endpoints oficiales, filtra falsos positivos y no integrables, conserva paginación y metadatos',async()=>{
-  const mocked=vi.fn(async(input:URL|RequestInfo)=>{const u=new URL(String(input));expect(u.hostname).toBe('www.googleapis.com');expect(u.searchParams.get('key')).toBe('test-only');if(u.pathname.endsWith('/search')){expect(u.searchParams.get('videoEmbeddable')).toBe('true');expect(u.searchParams.get('pageToken')).toBe('page1');return Response.json({items:ids.map(videoId=>({id:{videoId}})),nextPageToken:'page2'});}expect(u.searchParams.get('id')).toBe(ids.join(','));return Response.json({items:[details(ids[1],'Ganwai Kis Ki Tamanna Mein Zindagi Meine | Jaun Elia','Tehzeeb'),details(ids[0],'Mi Soldadita','Elías Medina'),details(ids[2],'Mi Soldadita','Elías Medina',false)]});});
-  const page=await searchYoutubeCatalog('Elías Medina','page1','test-only',new AbortController().signal,mocked);
-  expect(page.nextPageToken).toBe('page2');expect(page.items).toEqual([{id:ids[0],provider:'youtube',title:'Mi Soldadita',channel:'Elías Medina',artist:null,album:null,duration:157,artwork:'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg'}]);expect(mocked).toHaveBeenCalledTimes(2);
-  expect(parseYoutubePage(page)).toEqual(page);
+const song=(id:string,title:string,artist:string)=>({id,item_type:'song',title,artists:[{name:artist}],duration:{seconds:157},album:{name:'Disco',id:'MPREb_album1'},thumbnails:[{url:'https://lh3.googleusercontent.com/art',width:300}]});
+describe('InnerTube metadata (fixtures propias, no evidencia real)',()=>{
+ it('normaliza créditos, duración, álbum y portada sin asumir permisos',()=>{
+  const v=normalizeMusicItem(song('aaaaaaaaaaa','Mi Soldadita','Elías Medina'))!;
+  expect(v).toMatchObject({id:'aaaaaaaaaaa',kind:'song',provider:'youtube',artists:['Elías Medina'],album:'Disco',duration:157,artwork:'https://lh3.googleusercontent.com/art'});
+  expect(v).not.toHaveProperty('stream');expect(v).not.toHaveProperty('downloadable');
+  expect(parseMusicPage({enabled:true,items:[v],suggestions:[],nextPageToken:null}).items[0]).toEqual(v);
  });
- it('deshabilita sin clave sin consumir red; distingue cuota de catálogo vacío',async()=>{
-  const mocked=vi.fn(async()=>Response.json({error:{errors:[{reason:'quotaExceeded'}]}},{status:403}));
-  expect(await searchYoutubeCatalog('Elías Medina',null,'',new AbortController().signal,mocked)).toEqual({enabled:false,items:[],nextPageToken:null});expect(mocked).not.toHaveBeenCalled();
-  await expect(searchYoutubeCatalog('Elías Medina',null,'test-only',new AbortController().signal,mocked)).rejects.toMatchObject({status:429});
+ it('evita falsos positivos, conserva versiones y separa videos',()=>{
+  const rows=[song('aaaaaaaaaaa','Mi Soldadita','Elías Medina'),song('bbbbbbbbbbb','Ganwai Kis Ki Tamanna Mein Zindagi Meine | Jaun Elia','Tehzeeb'),song('ccccccccccc','Umar Guzre Gi Imtehan Mein Kya | Jaun Elia','Tehzeeb'),song('ddddddddddd','Mi Soldadita - En Vivo','Elías Medina')];
+  for(const q of ['Elias Medina','Elías Medina','Elías Medina Mi Soldadita','Elías Mednia'])expect(normalizeMusicRows(rows,q,'song').map(v=>v.id)).toEqual(['aaaaaaaaaaa','ddddddddddd']);
+  expect(musicalVersion('Mi Soldadita - En Vivo')).toBe('live');expect(musicalVersion('Mi Soldadita (Remix)')).toBe('remix');
+  const video=normalizeMusicItem({id:'eeeeeeeeeee',item_type:'video',title:'Mi Soldadita',authors:[{name:'Canal'}]})!;
+  expect(video).toMatchObject({kind:'video',artists:[],channel:'Canal',duration:null});
  });
- it('propaga cancelación y no consulta detalles después de abortar',async()=>{
-  const c=new AbortController();
-  const mocked=vi.fn(async(_input:URL|RequestInfo,init?:RequestInit)=>{
-   expect(init?.signal).toBe(c.signal);
-   c.abort();
-   throw c.signal.reason;
-  });
-  await expect(searchYoutubeCatalog('Elías Medina',null,'test-only',c.signal,mocked)).rejects.toMatchObject({name:'AbortError'});
-  expect(mocked).toHaveBeenCalledTimes(1);
+ it('distingue artista, álbum, podcast y sugerencias',()=>{
+  const artist=normalizeMusicItem({id:'UC_artist_01',item_type:'artist',name:'Elías Medina'})!;
+  const album=normalizeMusicItem({id:'MPREb_album1',item_type:'album',title:'Disco',author:{name:'Elías Medina'}})!;
+  expect(musicRelevant(artist,'Elias Medina','artist')).toBe(true);expect(musicRelevant(album,'Disco','album')).toBe(true);expect(musicRelevant(artist,'Elias Medina','song')).toBe(false);
+  expect(normalizeMusicItem({id:'aaaaaaaaaaa',item_type:'podcast_show',title:'Podcast'})).toBeUndefined();
+  expect(normalizeSuggestions([{contents:[{suggestion:'Elias Medina'},{suggestion:'Elías Medina Mi Soldadita'},{suggestion:'Elias Medina Mi Soldadita'}]}],'Elías Medina')).toEqual(['Elías Medina Mi Soldadita']);
  });
- it('ruta inactiva por defecto y rechazo de origen cruzado',async()=>{
-  const previous=process.env.YOUTUBE_SEARCH_ENABLED;process.env.YOUTUBE_SEARCH_ENABLED='0';
-  try{const r=await GET(new Request('https://example.test/api/youtube-search?q=Elias'));expect(await r.json()).toEqual({enabled:false,items:[],nextPageToken:null});expect(r.headers.get('cache-control')).toBe('no-store');expect((await GET(new Request('https://example.test/api/youtube-search?q=Elias',{headers:{'sec-fetch-site':'cross-site'}}))).status).toBe(403);}finally{if(previous===undefined)delete process.env.YOUTUBE_SEARCH_ENABLED;else process.env.YOUTUBE_SEARCH_ENABLED=previous;}
+ it('sin autorización acreditada no inicia sesión ni consume red',async()=>{
+  const old=process.env.INNERTUBE_ACCESS_AUTHORIZED;process.env.INNERTUBE_ACCESS_AUTHORIZED='0';
+  const fetcher=vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('no network'));
+  try{const r=await searchYoutubeCatalog('Elías Medina','song',null,new AbortController().signal);expect(r.reason).toBe('ACCESS_NOT_AUTHORIZED');expect(fetcher).not.toHaveBeenCalled();
+   const response=await GET(new Request('https://example.test/api/youtube-search?q=Elias'));expect(await response.json()).toMatchObject({enabled:false,reason:'ACCESS_NOT_AUTHORIZED'});expect((await GET(new Request('https://example.test/api/youtube-search?q=Elias',{headers:{'sec-fetch-site':'cross-site'}}))).status).toBe(403);
+  }finally{fetcher.mockRestore();if(old===undefined)delete process.env.INNERTUBE_ACCESS_AUTHORIZED;else process.env.INNERTUBE_ACCESS_AUTHORIZED=old;}
  });
 });

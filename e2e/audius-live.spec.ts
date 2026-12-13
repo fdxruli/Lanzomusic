@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-test('Audius real: descarga pública persistente y reproducción offline sin audio remoto',async({page,context})=>{
+test.skip('Audius real: descarga pública persistente y reproducción offline sin audio remoto (búsqueda oficial retirada)',async({page,context})=>{
  test.skip(process.env.LM_LIVE_AUDIO_TESTS!=='1','Prueba externa explícita; no sustituye pruebas locales.');
  test.setTimeout(150000);
  await page.goto('/');

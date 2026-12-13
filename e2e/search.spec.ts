@@ -1,12 +1,13 @@
 import {test,expect} from '@playwright/test';
-test('búsqueda filtra resultados irrelevantes incluso si el proveedor los devuelve (mock)',async({page})=>{
- const raw=(id:string,title:string,artist:string)=>({id,title,user:{name:artist},duration:160,is_streamable:true});
- const rows=[raw('wrong1','Ganwai Kis Ki Tamanna Mein Zindagi Meine | Jaun Elia','Tehzeeb'),raw('wrong2','Umar Guzre Gi Imtehan Mein Kya | Jaun Elia','Tehzeeb'),raw('right','Mi Soldadita','Elías Medina')];
- await page.route('https://api.audius.co/v1/**',r=>r.fulfill({json:{data:r.request().url().includes('tracks/search')?rows:[]},headers:{'access-control-allow-origin':'*'}}));
+test('búsqueda principal no llama APIs oficiales de catálogo',async({page})=>{
+ const official:string[]=[];
+ await page.route(/https:\/\/(?:api\.audius\.co|api\.jamendo\.com|www\.googleapis\.com|api\.spotify\.com)\//,r=>{official.push(r.request().url());return r.abort();});
+ await page.route('**/api/youtube-search?*',r=>r.fulfill({json:{enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'ACCESS_NOT_AUTHORIZED'}}));
  await page.goto('/');await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
- const search=async(q:string)=>{await page.getByRole('textbox',{name:'Buscar música'}).fill(q);await page.locator('form.search').filter({has:page.getByRole('textbox',{name:'Buscar música'})}).getByRole('button',{name:'Buscar',exact:true}).click();await expect(page.getByText('Buscando fuentes disponibles…',{exact:false})).toHaveCount(0);};
- for(const q of ['Elias Medina','Elías Medina','Elías Medina Mi Soldadita','Elías Mednia']){await search(q);await expect(page.locator('article.track')).toHaveCount(1);await expect(page.getByRole('button',{name:'Reproducir Mi Soldadita'})).toBeVisible();}
- await search('Jaun Elia');await expect(page.locator('article.track')).toHaveCount(2);await search('zzz inexistente');await expect(page.getByText('Sin coincidencias válidas',{exact:false})).toBeVisible();
+ await page.getByRole('textbox',{name:'Buscar música'}).fill('Elias Medina');
+ await page.locator('form.search').filter({has:page.getByRole('textbox',{name:'Buscar música'})}).getByRole('button',{name:'Buscar',exact:true}).click();
+ await expect(page.getByText(/acceso al proveedor no acreditado/)).toBeVisible();
+ expect(official).toEqual([]);
 });
 test('reproductor externo: URL validada, sin cola ni descarga (red simulada)',async({page})=>{
  await page.route('https://audiomack.com/embed/**',r=>r.fulfill({contentType:'text/html',body:'<html><title>Proveedor simulado</title></html>'}));
