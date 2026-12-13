@@ -54,3 +54,43 @@ test('comprobación manual sin actualización frontend pendiente',async({page})=
  await expect(page.getByText('No hay una actualización del frontend pendiente.',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Actualizar ahora',exact:true})).toHaveCount(0);
 });
+
+test('Preview protegido: conserva cookie del mismo origen y distingue red, redirección y acceso HTTP (simulado)',async({page,context,baseURL})=>{
+ const secret='b'.repeat(64);
+ const cookie='qa_preview_session=fixture';
+ await context.addCookies([{name:'qa_preview_session',value:'fixture',url:baseURL!}]);
+ let scenario:'network'|'redirect'|'access'|'disabled'='network';
+ let calls=0;
+ let redirected=false;
+ await page.route('**/qa-login-redirect',async r=>{redirected=true;await r.fulfill({contentType:'text/html',body:'login fixture'});});
+ await page.route('**/api/youtube-search?*',async r=>{
+  calls++;
+  const headers=await r.request().allHeaders();
+  expect(headers.cookie).toContain(cookie);
+  expect(headers.authorization).toBe('Bearer '+secret);
+  expect(r.request().url()).not.toContain(secret);
+  if(scenario==='network')return r.abort('failed');
+  if(scenario==='redirect')return r.fulfill({status:302,headers:{location:'/qa-login-redirect'}});
+  if(scenario==='access')return r.fulfill({status:401,contentType:'text/html',body:'<html>Authentication required</html>'});
+  return r.fulfill({json:{enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'PROVIDER_DISABLED'}});
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Ajustes',exact:true}).filter({visible:true}).click();
+ await page.getByText('Prueba experimental del propietario',{exact:true}).click();
+ async function run(){
+  await page.getByLabel('Credencial privada').fill(secret);
+  await page.getByRole('button',{name:'Ejecutar prueba privada'}).click();
+  await expect(page.getByLabel('Credencial privada')).toHaveValue('');
+ }
+ await run();
+ await expect(page.getByText(/No se pudo conectar con el servidor de Lanzo Music/)).toBeVisible();
+ await expect(page.getByText('Failed to fetch',{exact:false})).toHaveCount(0);
+ scenario='redirect';await run();
+ await expect(page.getByText(/El servidor redirigió la consulta/)).toBeVisible();
+ expect(redirected).toBe(false);
+ scenario='access';await run();
+ await expect(page.getByText(/El servidor rechazó el acceso \(HTTP 401\)/)).toBeVisible();
+ scenario='disabled';await run();
+ await expect(page.getByText(/Proveedor externo deshabilitado por configuración interna/)).toBeVisible();
+ expect(calls).toBe(4);
+});

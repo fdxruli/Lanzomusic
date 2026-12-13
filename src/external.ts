@@ -21,9 +21,21 @@ export class YoutubeSearchError extends Error{
 }
 export async function youtubeSearch(q:string,signal:AbortSignal,mode:MusicMode='song',pageToken?:string,ownerToken?:string):Promise<MusicPage>{
  const params=new URLSearchParams({q,mode,...(pageToken?{pageToken}:{})});
- const response=await fetch('/api/youtube-search?'+params,{signal,credentials:'omit',cache:'no-store',...(ownerToken?{headers:{Authorization:'Bearer '+ownerToken}}:{})});
- if(response.status===404||(response.ok&&!response.headers.get('content-type')?.includes('application/json')))return {enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'BACKEND_UNAVAILABLE'};
+ let response:Response;
+ try{
+  // Preserve the current origin's deployment authentication; never forward owner credentials to redirects.
+  response=await fetch('/api/youtube-search?'+params,{signal,credentials:'same-origin',redirect:'manual',cache:'no-store',...(ownerToken?{headers:{Authorization:'Bearer '+ownerToken}}:{})});
+ }catch(e){
+  if(signal.aborted)throw e;
+  throw new YoutubeSearchError('No se pudo conectar con el servidor de Lanzo Music. Comprueba tu conexión y vuelve a abrir la aplicación; si usas un Preview protegido, verifica tu sesión de Vercel.','NETWORK_ERROR',0);
+ }
+ if(response.type==='opaqueredirect'||(response.status>=300&&response.status<400))throw new YoutubeSearchError('El servidor redirigió la consulta. Abre nuevamente este mismo sitio y verifica tu sesión de Vercel si es un Preview protegido.','BACKEND_REDIRECT',response.status);
+ const json=response.headers.get('content-type')?.includes('application/json');
+ if(!json&&(response.status===401||response.status===403))throw new YoutubeSearchError('El servidor rechazó el acceso (HTTP '+response.status+'). Si usas un Preview protegido, inicia sesión en Vercel en este mismo sitio.','BACKEND_ACCESS_DENIED',response.status);
+ if(response.status===404||(response.ok&&!json))return {enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'BACKEND_UNAVAILABLE'};
+ if(!json)throw new YoutubeSearchError('El servidor musical no respondió con los datos esperados (HTTP '+response.status+').','BACKEND_ERROR',response.status);
  const data=await response.json().catch(()=>null);
+ if(signal.aborted)signal.throwIfAborted();
  if(!response.ok)throw new YoutubeSearchError(clean(record(data).error,'YouTube Music no disponible (HTTP '+response.status+').'),clean(record(data).code,'BACKEND_ERROR'),response.status);
  return parseMusicPage(data);
 }

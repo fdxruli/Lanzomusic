@@ -2,11 +2,15 @@ import {test,expect} from '@playwright/test';
 test('búsqueda principal no llama APIs oficiales de catálogo',async({page})=>{
  const official:string[]=[];
  await page.route(/https:\/\/(?:api\.audius\.co|api\.jamendo\.com|www\.googleapis\.com|api\.spotify\.com)\//,r=>{official.push(r.request().url());return r.abort();});
- await page.route('**/api/youtube-search?*',r=>r.fulfill({json:{enabled:false,items:[],suggestions:[],nextPageToken:null,reason:'ACCESS_NOT_AUTHORIZED'}}));
+ await page.route('**/api/youtube-search?*',r=>r.fulfill({json:{enabled:false,items:[],suggestions:[],nextPageToken:null,reason:new URL(r.request().url()).searchParams.get('q')==='Sin acreditación'?'ACCESS_NOT_AUTHORIZED':'PROVIDER_DISABLED'}}));
  await page.goto('/');await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
  await page.getByRole('textbox',{name:'Buscar música'}).fill('Elias Medina');
  await page.locator('form.search').filter({has:page.getByRole('textbox',{name:'Buscar música'})}).getByRole('button',{name:'Buscar',exact:true}).click();
- await expect(page.getByText(/acceso al proveedor no acreditado/)).toBeVisible();
+ const external=page.getByRole('region',{name:'Resultados externos de YouTube'});
+ await expect(external.getByText('Proveedor externo deshabilitado por configuración interna. Los enlaces directos siguen disponibles.',{exact:true})).toBeVisible();
+ await page.getByRole('textbox',{name:'Buscar música'}).fill('Sin acreditación');
+ await page.locator('form.search').filter({has:page.getByRole('textbox',{name:'Buscar música'})}).getByRole('button',{name:'Buscar',exact:true}).click();
+ await expect(external.getByText('Acceso al proveedor no acreditado; no se realizó ninguna consulta. Los enlaces directos siguen disponibles.',{exact:true})).toBeVisible();
  expect(official).toEqual([]);
 });
 test('reproductor externo: URL validada, sin cola ni descarga (red simulada)',async({page})=>{
