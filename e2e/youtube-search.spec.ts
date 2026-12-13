@@ -44,3 +44,13 @@ test('versión instalada y prueba privada manual sin guardar credencial (red sim
  await expect(page.getByLabel('Credencial privada')).toHaveValue('');
  expect(calls).toBe(1);
 });
+
+test('comprobación manual sin actualización frontend pendiente',async({page})=>{
+ await page.goto('/');
+ await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ await page.getByRole('button',{name:'Ajustes',exact:true}).filter({visible:true}).click();
+ await page.getByRole('button',{name:'Buscar actualizaciones',exact:true}).click();
+ await expect(page.getByText('No hay una actualización del frontend pendiente.',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Actualizar ahora',exact:true})).toHaveCount(0);
+});

@@ -77,3 +77,19 @@ describe('Private experiment and provider failures (no live network)',()=>{
   }finally{create.mockRestore();vi.unstubAllEnvs();}
  });
 });
+
+it('permite solo una prueba privada acreditada y distingue resultado vacío (fixture)',async()=>{
+ vi.stubEnv('INNERTUBE_PUBLIC_ENABLED','0');vi.stubEnv('INNERTUBE_EXPERIMENTAL_ENABLED','1');vi.stubEnv('INNERTUBE_OWNER_TOKEN','a'.repeat(64));vi.stubEnv('INNERTUBE_ACCESS_AUTHORIZED','1');
+ const search=vi.fn(async()=>({contents:{contents:[song('aaaaaaaaaaa','Mi Soldadita','Elías Medina')]},has_continuation:false}));
+ const create=vi.spyOn(Innertube,'create').mockResolvedValue({music:{search}} as unknown as Awaited<ReturnType<typeof Innertube.create>>);
+ const endpoint='https://example.test/api/youtube-search?q=Elias%20Medina';
+ try{
+  expect(await (await GET(new Request(endpoint))).json()).toMatchObject({enabled:false,reason:'PROVIDER_DISABLED'});
+  expect(create).not.toHaveBeenCalled();
+  const req=()=>new Request(endpoint,{headers:{authorization:'Bearer '+'a'.repeat(64)}});
+  const response=await GET(req());expect(response.status).toBe(200);expect(await response.json()).toMatchObject({enabled:true,items:[{id:'aaaaaaaaaaa'}],nextPageToken:null});
+  search.mockResolvedValueOnce({contents:{contents:[]},has_continuation:false});
+  expect(await (await GET(req())).json()).toMatchObject({enabled:true,items:[],nextPageToken:null});
+  expect(search).toHaveBeenCalledTimes(2);
+ }finally{create.mockRestore();vi.unstubAllEnvs();}
+});

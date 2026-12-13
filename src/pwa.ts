@@ -4,7 +4,7 @@ export const appBuild=String(import.meta.env.VITE_LANZO_BUILD);
 export type UpdateCheck='pending'|'installing'|'current'|'unavailable';
 export interface PwaController{
  check():Promise<UpdateCheck>;
- apply():Promise<boolean>;
+ apply(canApply:()=>boolean):Promise<'applied'|'unavailable'|'busy'>;
  dispose():void;
 }
 export function setupPwa(onReady:()=>void,onUpdate:(pending:boolean)=>void,onError:()=>void):PwaController{
@@ -24,7 +24,7 @@ export function setupPwa(onReady:()=>void,onUpdate:(pending:boolean)=>void,onErr
    if(reg.waiting&&navigator.serviceWorker.controller){if(!disposed)onUpdate(true);return 'pending';}
    if(reg.installing)return 'installing';
    if(!disposed)onUpdate(false);
-   return 'current';
+   return navigator.serviceWorker.controller?'current':'unavailable';
   })().finally(()=>{checking=undefined;});
   return checking;
  }
@@ -33,9 +33,10 @@ export function setupPwa(onReady:()=>void,onUpdate:(pending:boolean)=>void,onErr
   lastAutomatic=Date.now();void check().catch(()=>{/* manual check reports failures */});
  }
  window.addEventListener('focus',automatic);window.addEventListener('online',automatic);document.addEventListener('visibilitychange',automatic);
- return {check,async apply(){
+ return {check,async apply(canApply){
   const reg=await getRegistration();
-  if(!reg?.waiting||!navigator.serviceWorker.controller){if(!disposed)onUpdate(false);return false;}
-  await update(true);return true;
+  if(!reg?.waiting||!navigator.serviceWorker.controller){if(!disposed)onUpdate(false);return 'unavailable';}
+  if(!canApply())return 'busy';
+  await update(true);return 'applied';
  },dispose(){disposed=true;window.removeEventListener('focus',automatic);window.removeEventListener('online',automatic);document.removeEventListener('visibilitychange',automatic);}};
 }

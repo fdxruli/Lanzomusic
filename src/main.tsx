@@ -27,7 +27,7 @@ function App(){
  const [suggestions,setSuggestions]=useState<string[]>([]);
  const [queryFocused,setQueryFocused]=useState(false);
  const [externalActive,setExternalActive]=useState(false),[checkingUpdate,setCheckingUpdate]=useState(false),[updateMessage,setUpdateMessage]=useState(''),[applyingUpdate,setApplyingUpdate]=useState(false);
- const operations=useRef(0);
+ const operations=useRef(0),applyLock=useRef(false);
  const player=usePlayer();const searchCtrl=useRef<AbortController|null>(null),downloadCtrl=useRef<AbortController|null>(null),importRef=useRef<HTMLInputElement>(null),restoreRef=useRef<HTMLInputElement>(null),updateRef=useRef<PwaController|null>(null);
  useEffect(()=>{
   setSuggestions([]);
@@ -53,7 +53,7 @@ function App(){
  const verifyLibrary=async()=>{const checked=new Set(copies.map(f=>f.key)),bad=new Set<string>();for(const f of copies){try{await fileBlob(f,true);}catch{bad.add(f.key);}}setInvalidKeys(old=>new Set([...Array.from(old).filter(k=>!checked.has(k)),...bad]));return bad.size;};
  const refresh=async()=>{const [f,p,h]=await Promise.all([db.favorites.toArray(),db.playlists.toArray(),db.history.orderBy('playedAt').reverse().limit(100).toArray()]);setFavorites(new Set(f.map(x=>x.trackId)));setLists(p);setHistory([...new Set(h.map(x=>x.trackId))]);};
  const safe=async(fn:()=>Promise<unknown>,message?:string)=>{operations.current++;try{await fn();await refresh();if(message)setNotice(message);}catch(e){setNotice(errorText(e));}finally{operations.current--;}};
- useEffect(()=>{void initPlayer();void refresh().catch(e=>setNotice(errorText(e)));const events=()=>setOnline(navigator.onLine);window.addEventListener('online',events);window.addEventListener('offline',events);const ins=(e:Event)=>{e.preventDefault();setInstall(e as InstallEvent);};window.addEventListener('beforeinstallprompt',ins);updateRef.current=setupPwa(()=>setReady(true),setUpdate,()=>setNotice('No fue posible registrar la PWA.'));const unsubscribe=usePlayer.subscribe((s,p)=>{if(s.playing&&!p.playing)setTimeout(()=>void refresh().catch(()=>{}),500);});return()=>{window.removeEventListener('online',events);window.removeEventListener('offline',events);window.removeEventListener('beforeinstallprompt',ins);unsubscribe();updateRef.current?.dispose();searchCtrl.current?.abort();};},[]);
+ useEffect(()=>{void initPlayer();void refresh().catch(e=>setNotice(errorText(e)));const events=()=>setOnline(navigator.onLine);window.addEventListener('online',events);window.addEventListener('offline',events);const ins=(e:Event)=>{e.preventDefault();setInstall(e as InstallEvent);};window.addEventListener('beforeinstallprompt',ins);updateRef.current=setupPwa(()=>setReady(true),pending=>{setUpdate(pending);if(pending)setUpdateMessage('Actualización disponible.');},()=>setNotice('No fue posible registrar la PWA.'));const unsubscribe=usePlayer.subscribe((s,p)=>{if(s.playing&&!p.playing)setTimeout(()=>void refresh().catch(()=>{}),500);});return()=>{window.removeEventListener('online',events);window.removeEventListener('offline',events);window.removeEventListener('beforeinstallprompt',ins);unsubscribe();updateRef.current?.dispose();searchCtrl.current?.abort();};},[]);
  async function checkUpdates(){
   if(checkingUpdate||!online)return;setCheckingUpdate(true);setUpdateMessage('');
   try{const result=await updateRef.current?.check();setUpdateMessage(result==='pending'?'Actualización disponible.':result==='installing'?'Comprobando e instalando archivos de la nueva versión…':result==='current'?'No hay una actualización del frontend pendiente.':'Service Worker aún no disponible. Intenta nuevamente.');}
@@ -61,8 +61,10 @@ function App(){
   finally{setCheckingUpdate(false);}
  }
  async function applyUpdate(){
-  const current=usePlayer.getState();if(current.playing||current.loading||busy||downloadCtrl.current||externalActive||operations.current||applyingUpdate){setUpdateMessage('Finaliza la reproducción y las operaciones activas antes de actualizar.');return;}
-  setApplyingUpdate(true);try{if(!await updateRef.current?.apply())setUpdateMessage('Ya no hay una actualización pendiente.');}catch{setUpdateMessage('No fue posible aplicar la actualización.');}finally{setApplyingUpdate(false);}
+  const canApply=()=>{const current=usePlayer.getState();return !current.playing&&!current.loading&&!busy&&!downloadCtrl.current&&!externalActive&&!operations.current;};
+  const blockedMessage='Finaliza la reproducción y las operaciones activas antes de actualizar.';
+  if(!canApply()||applyLock.current){setUpdateMessage(blockedMessage);return;}
+  applyLock.current=true;setApplyingUpdate(true);try{const result=await updateRef.current?.apply(canApply);if(result==='busy')setUpdateMessage(blockedMessage);else if(result!=='applied')setUpdateMessage('Ya no hay una actualización pendiente.');}catch{setUpdateMessage('No fue posible aplicar la actualización.');}finally{applyLock.current=false;setApplyingUpdate(false);}
  }
  async function doSearch(q=query,kind=group){const term=q.trim();if(!term)return;searchCtrl.current?.abort();const c=new AbortController();searchCtrl.current=c;setExternalRequest({query:term,kind,signal:c.signal});setSuggestions([]);setQueryFocused(false);setQuery(term);setPage('Buscar');setSearching(true);setSearched(true);setErrors([]);setResults([]);try{const r=await searchAll(term,c.signal,online,r=>{if(!c.signal.aborted){setResults(r.tracks);setErrors(r.errors);}},kind==='Artistas'?'artists':kind==='Álbumes'?'albums':'tracks');if(!c.signal.aborted){setResults(r.tracks);setErrors(r.errors);}}catch(e){if(!c.signal.aborted)setErrors([errorText(e)]);}finally{if(!c.signal.aborted)setSearching(false);}}
  async function doDownload(t:Track){if(downloadCtrl.current)return;const c=new AbortController();downloadCtrl.current=c;setDownload({id:t.id,percent:0});try{await downloadAudio(t,c.signal,percent=>setDownload({id:t.id,percent}));await refresh();setNotice('Audio guardado para uso offline.');}catch(e){setNotice(c.signal.aborted?'Descarga cancelada.':errorText(e));}finally{downloadCtrl.current=null;setDownload(undefined);}}
