@@ -1,13 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
 import {disabledMusicMessage,externalMedia,youtubeSearch,type ExternalMedia} from './external';
-import {formatTime} from './model';
+import {formatTime,type Track} from './model';
+import {resolveRecording,type SourceCandidate} from './recording-resolution';
+import {RecordingAssociation} from './RecordingAssociation';
 import {musicRelevant,type MusicResult,type MusicMode} from './youtube-catalog';
 
 export interface ExternalSearchRequest {query:string;kind:string;signal:AbortSignal}
-export function ExternalPlayers({query,request,online,onOpen}:{query:string;request:ExternalSearchRequest|null;online:boolean;onOpen:(media:ExternalMedia,queue?:ExternalMedia[])=>string|undefined}){
+export function ExternalPlayers({query,request,online,onOpen,candidates,onNative}:{query:string;request:ExternalSearchRequest|null;online:boolean;onOpen:(media:ExternalMedia,queue?:ExternalMedia[])=>string|undefined;candidates:SourceCandidate[];onNative:(track:Track,queue:Track[])=>void}){
  const modeFor=(kind:string):MusicMode=>kind==='Artistas'?'artist':kind==='Álbumes'?'album':'song';
  const [link,setLink]=useState(''),[videos,setVideos]=useState<MusicResult[]>([]),[error,setError]=useState(''),[searchError,setSearchError]=useState(''),[busy,setBusy]=useState(false),[enabled,setEnabled]=useState<boolean>(),[reason,setReason]=useState<import('./youtube-catalog').MusicPage['reason']>(),[next,setNext]=useState<string|null>(null),[pages,setPages]=useState(0);
- const ctrl=useRef<AbortController|null>(null);
+ const ctrl=useRef<AbortController|null>(null);const [,setBindingRevision]=useState(0);
  const open=(media:ExternalMedia,queue?:ExternalMedia[])=>{setError(onOpen(media,queue)??'');};
  const asMedia=(v:MusicResult):ExternalMedia|undefined=>{
   if(v.kind!=='song'&&v.kind!=='video')return;
@@ -49,10 +51,13 @@ export function ExternalPlayers({query,request,online,onOpen}:{query:string;requ
  {searchError&&<p role="status">{searchError}</p>}
  {enabled===true&&!busy&&!searchError&&videos.length>0&&<p>Proveedor disponible en esta consulta.</p>}
  {enabled===true&&!busy&&!searchError&&!videos.length&&<p>Sin coincidencias musicales en las páginas consultadas.</p>}
- {videos.map(v=><article key={v.kind+':'+v.id} data-youtube-id={v.id} aria-label="Resultado externo de YouTube">
+ {videos.map(v=>{const availability=resolveRecording(v,candidates,online);return <article key={v.kind+':'+v.id} data-youtube-id={v.id} aria-label="Resultado externo de YouTube">
  {v.artwork&&<img src={v.artwork} alt="" width={120} loading="lazy" referrerPolicy="no-referrer"/>}<strong>{v.title}</strong><p>{v.kind==='song'?'Canción':v.kind==='video'?'Video (canal, no crédito de artista)':v.kind==='artist'?'Artista':'Álbum'} · YouTube Music</p>
  {v.artists.length>0&&<p>{v.artists.join(', ')}</p>}{v.channel&&<p>{v.channel}</p>}{v.album&&<p>{v.album}</p>}{(v.kind==='song'||v.kind==='video')&&<p>{v.duration===null?'Duración no disponible':formatTime(v.duration)}{v.version?' · '+v.version:''}</p>}
- {v.kind==='song'||v.kind==='video'?<button className="primary external-play-action" aria-label={'Abrir reproductor de YouTube: '+v.title} onClick={()=>{const media=asMedia(v);if(media)open(media,videos.flatMap(item=>{const source=asMedia(item);return source?[source]:[];}));else setError('La referencia de YouTube no es válida.');}}>▶ Abrir reproductor de YouTube</button>:<a href={'https://music.youtube.com/browse/'+encodeURIComponent(v.id)} target="_blank" rel="noreferrer">Ver {v.kind==='artist'?'artista':'álbum'} en YouTube Music</a>}</article>)}
+ {(v.kind==='song'||v.kind==='video')&&<p className="source">{availability.kind==='local'?'Copia local · '+(availability.identity==='owner'?'asociación declarada':'identidad acreditada'):availability.kind==='remote'?'Audio directo · '+(availability.identity==='owner'?'asociación y permiso declarados':'identidad acreditada'):availability.kind==='external'?'Sin audio nativo acreditado · alternativa externa':availability.reason}</p>}
+ {availability.kind==='local'||availability.kind==='remote'?<button className="primary external-play-action" aria-label={'Reproducir en Lanzo Music: '+v.title} onClick={()=>{const queue=videos.flatMap(item=>{const resolved=resolveRecording(item,candidates,online);return resolved.kind==='local'||resolved.kind==='remote'?[resolved.track]:[];});onNative(availability.track,queue);}}>Reproducir en Lanzo Music</button>:null}
+ {availability.kind==='external'?<RecordingAssociation result={v} candidates={candidates} onChange={()=>setBindingRevision(x=>x+1)}/>:null}
+ {(v.kind==='song'||v.kind==='video')&&online?<button className="primary external-play-action" aria-label={'Abrir reproductor de YouTube: '+v.title} onClick={()=>{const media=asMedia(v);if(media)open(media,videos.flatMap(item=>{const source=asMedia(item);return source?[source]:[];}));else setError('La referencia de YouTube no es válida.');}}>▶ Abrir reproductor de YouTube</button>:v.kind==='artist'||v.kind==='album'?<a href={'https://music.youtube.com/browse/'+encodeURIComponent(v.id)} target="_blank" rel="noreferrer">Ver {v.kind==='artist'?'artista':'álbum'} en YouTube Music</a>:null}</article>;})}
  {next&&pages<3&&<button type="button" className="secondary" disabled={busy||request.signal.aborted} onClick={()=>void load(request,next)}>Más resultados de YouTube</button>}
  </section>}
   </section>;

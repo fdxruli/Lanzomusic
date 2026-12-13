@@ -1,0 +1,21 @@
+import {describe,it,expect} from 'vitest';
+import {resolveRecording,compatibleRecording,recordingIdentity,associateRecording,type SourceCandidate,type RecordingBinding} from '../src/recording-resolution';
+import {directUrl,registerDirect,resolveDirect} from '../src/direct-source';
+import type {Track} from '../src/model';
+import type {MusicResult} from '../src/youtube-catalog';
+const result:MusicResult={id:'aaaaaaaaaaa',provider:'youtube',kind:'song',title:'Grabación QA (En Vivo)',artists:['Artista QA'],album:'Álbum QA',albumId:'MPREb_album1',duration:120,version:'live',channel:null};
+const track:Track={id:'local:qa',remoteId:'qa',source:'local',title:result.title,artist:'Artista QA',album:'Álbum QA',duration:120,full:true,downloadable:false};
+const candidate:SourceCandidate={track,localValid:true,directAuthorized:false};
+const proof:RecordingBinding[]=[{discoveryId:result.id,trackId:track.id,evidence:'Documento independiente de identidad (fixture)',trust:'curated'}];
+describe('resolución de identidad y permisos',()=>{
+ it('no usa similitud ni ID de YouTube como autorización de audio',()=>{expect(resolveRecording(result,[candidate],true,[]).kind).toBe('external');expect(resolveRecording(result,[candidate],false,[]).kind).toBe('unavailable');});
+ it('usa copia local solo con identidad y evidencia acreditadas',()=>{expect(resolveRecording(result,[candidate],false,proof).kind).toBe('local');expect(resolveRecording(result,[{...candidate,localValid:false}],true,proof).kind).toBe('external');});
+ it('rechaza cambio de créditos, álbum, duración, versión o falta de identidad',()=>{for(const t of [{...track,artist:'Otro artista'},{...track,artistCredits:['Artista QA','Otro']},{...track,album:'Otro álbum'},{...track,duration:124},{...track,title:'Grabación QA'},{...track,duration:0}])expect(compatibleRecording(recordingIdentity(result),t)).toBe(false);expect(resolveRecording({...result,kind:'video',artists:[],channel:'Artista QA'},[candidate],true,proof).kind).toBe('external');});
+ it('la autorización remota es independiente de identidad y descarga',()=>{const remote={...candidate,localValid:false,directAuthorized:true,permissionEvidence:'Permiso explícito (fixture)'};expect(resolveRecording(result,[remote],true,proof)).toMatchObject({kind:'remote',capabilities:{stream:true,download:false,offline:false,background:false}});expect(resolveRecording(result,[{...remote,permissionEvidence:undefined}],true,proof).kind).toBe('external');expect(resolveRecording(result,[remote],false,proof).kind).toBe('unavailable');});
+ it('no permite entidades ni una declaración sin confirmación',()=>{expect(resolveRecording({...result,kind:'artist'},[candidate],true,proof).kind).toBe('unavailable');expect(()=>associateRecording(result,candidate,'',true)).toThrow();expect(()=>associateRecording(result,candidate,'Documento',false)).toThrow();associateRecording(result,candidate,'Documento del titular (fixture)',true);expect(resolveRecording(result,[candidate],true)).toMatchObject({kind:'local',identity:'owner'});});
+});
+describe('fuentes directas de sesión',()=>{
+ const origin='https://lanzo.example';
+ it('rechaza protocolos, credenciales, tokens y plataformas',()=>{for(const url of ['http://example.org/file.mp3','https://user:pw@example.org/file.mp3','https://example.org/file.mp3?token=secret','https://x.googlevideo.com/file.mp3','https://www.youtube.com/file.mp3','https://example.org/watch','https://127.0.0.1/file.wav'])expect(directUrl(url,origin)).toBeUndefined();expect(directUrl('https://audio.example.org/propio.mp3',origin)).toBe('https://audio.example.org/propio.mp3');});
+ it('requiere permiso explícito y resuelve solo la fuente registrada',async()=>{const input={url:'https://audio.example.org/propio.wav',title:'Obra propia',artist:'QA',album:'',evidence:'Autor',authorized:false};expect(()=>registerDirect(input,origin)).toThrow(/permiso/);const grant=registerDirect({...input,authorized:true},origin);expect(grant.track.downloadable).toBe(false);expect(grant.track.stream).toBeUndefined();expect(await resolveDirect(grant.track,new AbortController().signal)).toBe(grant.url);await expect(resolveDirect({...grant.track,id:'direct:unknown'},new AbortController().signal)).rejects.toThrow(/autorización/);});
+});

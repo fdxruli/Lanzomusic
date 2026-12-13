@@ -1,0 +1,1 @@
+qa-tone.wav: original synthetic 440 Hz sine, 6 seconds mono PCM 8000 Hz 16-bit, generated for Lanzo Music. Authorized for QA/direct playback. NOT commercial music or an Elias Medina recording. No catalog substitution.
