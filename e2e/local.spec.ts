@@ -76,3 +76,35 @@ test('migración aditiva conserva biblioteca Dexie v1',async({page})=>{
  await page.getByRole('button',{name:'Playlists',exact:true}).click();await expect(page.getByRole('button',{name:'Lista anterior (1)'})).toBeVisible();
  await expect.poll(async()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open('lanzo-music');req.onerror=()=>reject(req.error);req.onsuccess=()=>{resolve(req.result.version);req.result.close();};}))).toBe(20);
 });
+
+test('inventario offline reactivo entre pestañas: importar, eliminar y volver a importar sin recarga',async({page,context})=>{
+ const other=await context.newPage();
+ await Promise.all([page.goto('/'),other.goto('/')]);
+ const openOffline=async(p:typeof page)=>{await p.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();await p.getByRole('button',{name:'Offline',exact:true}).click();};
+ await openOffline(other);
+ const input={name:'Inventario QA.wav',mimeType:'audio/wav',buffer:wav(550)};
+ const importInput=page.locator('input[type=file]').first();
+ const observed=other.getByRole('button',{name:'Reproducir Inventario QA',exact:true});
+ await expect(observed).toHaveCount(0);
+ await importInput.setInputFiles(input);
+ await expect(page.getByRole('button',{name:'Eliminar copia local Inventario QA'})).toBeVisible();
+ await expect(observed).toBeVisible();
+ await expect(other.locator('article.track .source')).toContainText('Copia local');
+ await other.getByRole('button',{name:'Inicio',exact:true}).filter({visible:true}).click();
+ await expect(other.locator('.stats button').filter({hasText:'Offline'}).locator('strong')).toHaveText('1');
+ await openOffline(other);
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Eliminar copia local Inventario QA'}).click();
+ await expect(observed).toHaveCount(0);
+ await other.getByRole('button',{name:'Todas',exact:true}).click();
+ await expect(observed).toBeVisible(); // deleting a copy must retain metadata
+ await expect(other.locator('article.track .source')).not.toContainText('Copia local');
+ await other.getByRole('button',{name:'Inicio',exact:true}).filter({visible:true}).click();
+ await expect(other.locator('.stats button').filter({hasText:'Offline'}).locator('strong')).toHaveText('0');
+ await openOffline(other);
+ await importInput.setInputFiles(input);
+ await expect(observed).toBeVisible();
+ await expect(other.locator('article.track .source')).toContainText('Copia local');
+ await expect(observed).toHaveCount(1);
+ await other.close();
+});
