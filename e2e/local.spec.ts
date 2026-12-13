@@ -38,7 +38,7 @@ test('restaurar dos veces conserva playlist e historial únicos',async({page})=>
  for(let i=0;i<2;i++){await page.locator('input[type=file]').nth(1).setInputFiles({name:'backup.json',mimeType:'application/json',buffer:b});await expect(page.getByRole('status').filter({hasText:'Metadatos recuperados'})).toBeVisible();await page.getByRole('button',{name:'Cerrar aviso'}).click();}
  await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();
  await page.getByRole('button',{name:'Historial',exact:true}).click();
- await expect(page.getByRole('button',{name:'Reproducir Backup QA'})).toHaveCount(1);
+ await expect(page.getByRole('button',{name:'Referencia Backup QA'})).toHaveCount(1);
  await page.getByRole('button',{name:'Playlists',exact:true}).click();
  await expect(page.getByRole('button',{name:'Lista QA (1)',exact:true})).toHaveCount(1);
 });
@@ -71,8 +71,8 @@ test('migración aditiva conserva biblioteca Dexie v1',async({page})=>{
  }));
  await page.goto('/');
  await page.getByRole('button',{name:'Biblioteca',exact:true}).filter({visible:true}).click();
- await page.getByRole('button',{name:'Favoritos',exact:true}).click();await expect(page.getByRole('button',{name:'Reproducir Legado QA'})).toBeVisible();
- await page.getByRole('button',{name:'Historial',exact:true}).click();await expect(page.getByRole('button',{name:'Reproducir Legado QA'})).toBeVisible();
+ await page.getByRole('button',{name:'Favoritos',exact:true}).click();await expect(page.getByRole('button',{name:'Referencia Legado QA'})).toBeVisible();
+ await page.getByRole('button',{name:'Historial',exact:true}).click();await expect(page.getByRole('button',{name:'Referencia Legado QA'})).toBeVisible();
  await page.getByRole('button',{name:'Playlists',exact:true}).click();await expect(page.getByRole('button',{name:'Lista anterior (1)'})).toBeVisible();
  await expect.poll(async()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{const req=indexedDB.open('lanzo-music');req.onerror=()=>reject(req.error);req.onsuccess=()=>{resolve(req.result.version);req.result.close();};}))).toBe(20);
 });
@@ -97,7 +97,7 @@ test('inventario offline reactivo entre pestañas: importar, eliminar y volver a
  await page.getByRole('button',{name:'Eliminar copia local Inventario QA'}).click();
  await expect(observed).toHaveCount(0);
  await other.getByRole('button',{name:'Todas',exact:true}).click();
- await expect(observed).toBeVisible(); // deleting a copy must retain metadata
+ await expect(other.getByRole('button',{name:'Referencia Inventario QA',exact:true})).toBeVisible(); // deleting a copy must retain metadata
  await expect(other.locator('article.track .source')).not.toContainText('Copia local');
  await other.getByRole('button',{name:'Inicio',exact:true}).filter({visible:true}).click();
  await expect(other.locator('.stats button').filter({hasText:'Offline'}).locator('strong')).toHaveText('0');

@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-test('Audius real: descarga pública persistente y reproducción offline sin audio remoto',async({page,context})=>{
+test.skip('Audius real: descarga pública persistente y reproducción offline sin audio remoto (búsqueda oficial retirada)',async({page,context})=>{
  test.skip(process.env.LM_LIVE_AUDIO_TESTS!=='1','Prueba externa explícita; no sustituye pruebas locales.');
  test.setTimeout(150000);
  await page.goto('/');
@@ -7,7 +7,7 @@ test('Audius real: descarga pública persistente y reproducción offline sin aud
  await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
  await page.getByRole('textbox',{name:'Buscar música'}).fill('instrumental');
  await page.locator('form.search').getByRole('button',{name:'Buscar',exact:true}).click();
- const rows=page.locator('article.track').filter({has:page.getByRole('button',{name:/Descargar /})}).filter({has:page.locator('.source').filter({hasText:/^Audius/})}).filter({hasNotText:'Acceso por verificar'});
+ const rows=page.locator('article.track').filter({has:page.getByRole('button',{name:/Descargar /})}).filter({has:page.locator('.source').filter({hasText:/^Audius/})}).filter({has:page.getByRole('button',{name:/^Reproducir /})});
  await expect(rows.first()).toBeVisible({timeout:20000});
  const row=rows.first();const play=row.getByRole('button',{name:/Reproducir /});const name=await play.getAttribute('aria-label');
  if(!name)throw Error('Resultado real de Audius sin nombre accesible.');

@@ -53,11 +53,12 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run e2e
-      - name: Audius live browser verification
+      - name: LM-SEARCH-001 catalog evidence (authorized access only)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
-          LM_LIVE_AUDIO_TESTS: '1'
-        run: npm run e2e -- e2e/audius-live.spec.ts --project=desktop
+          LM_LIVE_CATALOG_TESTS: '1'
+          INNERTUBE_ACCESS_AUTHORIZED: ${{ vars.INNERTUBE_ACCESS_AUTHORIZED }}
+        run: npm run e2e -- e2e/catalog-live.spec.ts --project=desktop
       - name: Audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --audit-level=high
