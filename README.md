@@ -29,28 +29,11 @@ Revisar el resultado de `npm audit` y no ejecutar correcciones masivas automáti
 
 ## Audio nativo de YouTube autorizado
 
-El resolver local solo acepta los `videoId` incluidos en `.vercel/youtube-authorizations.json`. Ese archivo está dentro de `.vercel`, que permanece ignorado por Git, y empieza vacío. Registra una entrada solo después de comprobar que existe permiso independiente para reproducir ese video en Lanzo Music. El ID de prueba `azI6hwG-bzY` no se registra por sí solo: una prueba de resolución o reproducción no demuestra autorización.
+El resolver solo acepta los `videoId` incluidos en el registro del servidor. En Vercel Preview se configura mediante `LANZO_YOUTUBE_AUTHORIZATIONS_JSON`; esa variable tiene precedencia determinista sobre el archivo local y no usa prefijo `VITE_`. Si la variable no existe, se conserva la compatibilidad con `.vercel/youtube-authorizations.json`, que permanece ignorado por Git. Si ambas fuentes faltan, el registro está vacío. Una variable configurada pero inválida se rechaza; no se usa silenciosamente el registro local. Registra una entrada solo después de comprobar que existe permiso independiente para reproducir ese video en Lanzo Music. El ID de prueba `azI6hwG-bzY` no se registra por sí solo: una prueba de resolución o reproducción no demuestra autorización.
 
-Formato del archivo:
+El esquema contiene un objeto `videos`; cada entrada exige `id`, `title`, `artist`, `album`, `duration` y `evidence`. Cada ID debe ser único y tener 11 caracteres; duración es un entero en segundos y la evidencia debe ser HTTPS. La configuración del servidor se limita a 64 KiB, admite hasta 100 videos y exige campos exactos. La evidencia se conserva solo en el servidor y no se devuelve al frontend. Después de cambiar el registro, pulsa **Desconectar resolver** y vuelve a conectarlo para cargarlo. La búsqueda enlaza cada entrada por `videoId` exacto. yt-dlp usa el extractor de YouTube estándar, sin cookies, configuración del usuario ni descargas; solicita audio-only y prioriza el formato 140 M4A/AAC. Solo entrega al reproductor nativo una URL HTTPS de `googlevideo.com` con vencimiento comprobado. Los enlaces temporales viven en memoria, se renuevan al vencer y nunca se escriben en IndexedDB. Si el video deja de estar disponible o el proveedor lo rechaza, la reproducción falla sin probar clientes alternativos.
 
-```json
-{
-  "videos": [
-    {
-      "id": "AbCdEfGhI_0",
-      "title": "Título autorizado",
-      "artist": "Artista",
-      "album": "Álbum o cadena vacía",
-      "duration": 180,
-      "evidence": "https://example.org/permiso-de-reproduccion"
-    }
-  ]
-}
-```
-
-Cada ID debe ser único y tener 11 caracteres; duración está en segundos y la evidencia debe ser HTTPS. Después de editar el archivo, pulsa **Desconectar resolver** y vuelve a conectarlo para cargar el registro. La búsqueda enlaza cada entrada por `videoId` exacto. yt-dlp usa el extractor de YouTube estándar, sin cookies, configuración del usuario ni descargas; solicita audio-only y prioriza el formato 140 M4A/AAC. Solo entrega al reproductor nativo una URL HTTPS de `googlevideo.com` con vencimiento comprobado. Los enlaces temporales viven en memoria, se renuevan al vencer y nunca se escriben en IndexedDB. Si el video deja de estar disponible o el proveedor lo rechaza, la reproducción falla sin probar clientes alternativos.
-
-El endpoint conserva su barrera de Preview y protección de despliegue; el archivo local ignorado no habilita videos en producción. No se distribuye ni despliega esta configuración.
+El endpoint conserva su barrera de rama Preview y la protección SSO de Vercel; no se modifica la configuración de producción. Python 3.12 está fijado para el runtime serverless y `requirements.txt` fija la versión de yt-dlp. La configuración del proveedor no habilita videos no registrados.
 
 Documentación consultada 12/12/2026: https://docs.audius.co/api/ · https://docs.audius.co/sdk/ · https://developer.jamendo.com/v3.0/tracks · https://developer.jamendo.com/v3.0/tracks/file · https://developer.jamendo.com/v3.0/authentication
 

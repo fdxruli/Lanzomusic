@@ -1,14 +1,28 @@
 import {test,expect} from '@playwright/test';
+import {request as httpRequest} from 'node:http';
+
+function postResolverHarness(payload:string){
+ const host='lanzo-music-ci-fdxrulis-projects.vercel.app';
+ return new Promise<{status:number;body:Record<string,unknown>}>((resolve,reject)=>{
+  const req=httpRequest({hostname:'127.0.0.1',port:4181,path:'/',method:'POST',headers:{
+   Host:host,Origin:'https://'+host,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json',
+   'Content-Length':Buffer.byteLength(payload)
+  }},response=>{
+   const chunks:Buffer[]=[];response.on('data',chunk=>chunks.push(Buffer.from(chunk)));
+   response.on('end',()=>{try{resolve({status:response.statusCode??0,body:JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string,unknown>});}catch(error){reject(error);}});
+  });
+  req.on('error',reject);req.end(payload);
+ });
+}
+
 test('CC0 music: actual Python yt-dlp resolver and real native audio',async({page})=>{
  test.skip(process.env.LM_RESOLVER_LIVE!=='1','Opt-in live CC0 test');
  test.setTimeout(75000);
  const evidence:unknown[]=[];
  await page.route('**/api/authorized-resolver',async route=>{
-  const host='lanzo-music-ci-fdxrulis-projects.vercel.app';
-  const response=await fetch('http://127.0.0.1:4181',{method:'POST',headers:{Host:host,Origin:'https://'+host,'Content-Type':'application/json'},body:route.request().postData()});
-  const body=await response.json();evidence.push({http:response.status,id:body.id,version:body.version,resolutionMs:body.resolutionMs,format:body.format,cached:body.cached,error:body.error});
+  const {status,body}=await postResolverHarness(route.request().postData()??'{}');evidence.push({http:status,id:body.id,version:body.version,resolutionMs:body.resolutionMs,format:body.format,cached:body.cached,error:body.error});
   console.log('CC0 RESOLVER HTTP',JSON.stringify(evidence.at(-1)));
-  await route.fulfill({status:response.status,json:body});
+  await route.fulfill({status,json:body});
  });
  await page.route('**/api/youtube-search?*',r=>r.fulfill({json:{enabled:false,items:[],suggestions:[],nextPageToken:null}}));
  await page.addInitScript(()=>{const A=window.Audio;window.Audio=new Proxy(A,{construct(target,args){const a=Reflect.construct(target,args) as HTMLAudioElement;(window as unknown as {qaAudio:HTMLAudioElement}).qaAudio=a;return a;}});});

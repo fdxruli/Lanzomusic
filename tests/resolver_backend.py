@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -21,6 +22,8 @@ class Tests(unittest.TestCase):
         env = {"VERCEL_ENV":"preview","VERCEL_GIT_COMMIT_REF":m.BRANCH,"VERCEL_URL":host}
         h = {"Host":host,"Origin":"https://"+host}
         self.assertTrue(m.allowed_request(h,env))
+        self.assertFalse(m.allowed_request({**h,"Host":"127.0.0.1:4181"},env))
+        self.assertFalse(m.allowed_request({**h,"Sec-Fetch-Site":"cross-site"},env))
         self.assertFalse(m.allowed_request(h,{**env,"VERCEL_ENV":"production"}))
         self.assertFalse(m.allowed_request({**h,"Origin":"https://other.example"},env))
         with self.assertRaises(m.ResolverError):
@@ -92,6 +95,48 @@ class Tests(unittest.TestCase):
                     with self.assertRaises(m.ResolverError) as expired_error:
                         m.resolve_youtube(video_id)
                     self.assertEqual(expired_error.exception.status,410)
+
+    def test_server_environment_registry_precedes_local_and_hides_evidence(self):
+        local_video = {"id":"azI6hwG-bzY","title":"Local recording","artist":"Fixture artist",
+                       "album":"Fixture album","duration":6,"evidence":"https://local.example/permission"}
+        remote_video = {"id":"bbC6hwG-bzY","title":"Preview recording","artist":"Fixture artist",
+                        "album":"Fixture album","duration":6,"evidence":"https://private.example/document"}
+        with tempfile.TemporaryDirectory() as directory:
+            registry = Path(directory) / "youtube-authorizations.json"
+            registry.write_text(json.dumps({"videos":[local_video]}), encoding="utf-8")
+            with patch.object(m,"YOUTUBE_REGISTRY_PATH",registry), patch.dict(os.environ,{
+                    "LANZO_YOUTUBE_AUTHORIZATIONS_JSON":json.dumps({"videos":[remote_video]})}):
+                loaded = m.load_youtube_sources()
+                self.assertEqual(list(loaded), [remote_video["id"]])
+                public = m.public_youtube_sources()
+                self.assertEqual(public[0]["id"], remote_video["id"])
+                self.assertNotIn("evidence", public[0])
+                os.environ["LANZO_YOUTUBE_AUTHORIZATIONS_JSON"] = "{invalid"
+                with self.assertRaises(m.ResolverError) as invalid:
+                    m.load_youtube_sources()
+                self.assertEqual(invalid.exception.code,"INVALID_YOUTUBE_REGISTRY")
+
+    def test_registry_defaults_empty_and_rejects_duplicate_json_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.json"
+            with patch.dict(os.environ,{},clear=True), patch.object(m,"YOUTUBE_REGISTRY_PATH",missing):
+                self.assertEqual(m.load_youtube_sources(),{})
+                os.environ["LANZO_YOUTUBE_AUTHORIZATIONS_JSON"] = '{"videos":[],"videos":[]}'
+                with self.assertRaises(m.ResolverError) as invalid:
+                    m.load_youtube_sources()
+                self.assertEqual(invalid.exception.code,"INVALID_YOUTUBE_REGISTRY")
+
+    def test_registry_rejects_non_integer_duration_and_unknown_fields(self):
+        source = {"id":"azI6hwG-bzY","title":"Fixture recording","artist":"Fixture artist",
+                  "album":"Fixture album","duration":6,"evidence":"https://example.org/permission"}
+        with tempfile.TemporaryDirectory() as directory:
+            registry = Path(directory) / "youtube-authorizations.json"
+            with patch.dict(os.environ,{},clear=True), patch.object(m,"YOUTUBE_REGISTRY_PATH",registry):
+                for item in ({**source,"duration":6.5},{**source,"unlisted":True}):
+                    registry.write_text(json.dumps({"videos":[item]}), encoding="utf-8")
+                    with self.assertRaises(m.ResolverError) as invalid:
+                        m.load_youtube_sources()
+                    self.assertEqual(invalid.exception.code,"INVALID_YOUTUBE_REGISTRY")
 
 if __name__ == "__main__":
     unittest.main()

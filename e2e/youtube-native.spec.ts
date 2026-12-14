@@ -7,8 +7,8 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
   window.Audio=new Proxy(NativeAudio,{construct(target,args){const audio=Reflect.construct(target,args) as HTMLAudioElement;(window as unknown as {qaAudio?:HTMLAudioElement}).qaAudio=audio;return audio;}});
  });
  const videos=[
-  {id:'azI6hwG-bzY',title:'Synthetic recording one',artist:'Fixture artist',album:'Fixture album',duration:6,evidence:'https://example.org/permission/one'},
-  {id:'bbC6hwG-bzY',title:'Synthetic recording two',artist:'Fixture artist',album:'Fixture album',duration:6,evidence:'https://example.org/permission/two'}
+  {id:'azI6hwG-bzY',title:'Synthetic recording one',artist:'Fixture artist',album:'Fixture album',duration:6},
+  {id:'bbC6hwG-bzY',title:'Synthetic recording two',artist:'Fixture artist',album:'Fixture album',duration:6}
  ];
  const items=[...videos.map((v,i)=>({id:v.id,provider:'youtube',kind:'song',title:'Catalog result '+(i+1),artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,artwork:null,channel:null})),{id:'ccccccccccc',provider:'youtube',kind:'song',title:'Catalog result unregistered',artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,artwork:null,channel:null}];
  await page.route('**/api/authorized-resolver',async route=>{

@@ -2,7 +2,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {authorizedYoutubeTrack,clearYoutubeAuthorizations,invalidateYoutubeAudio,resolveAuthorizedYoutube,setYoutubeAuthorizations} from '../src/youtube-native';
 import type {MusicResult} from '../src/youtube-catalog';
 
-const video={id:'azI6hwG-bzY',title:'Synthetic recording',artist:'Fixture artist',album:'Fixture album',duration:6,evidence:'https://example.org/permission'};
+const video={id:'azI6hwG-bzY',title:'Synthetic recording',artist:'Fixture artist',album:'Fixture album',duration:6};
 const result:MusicResult={id:video.id,provider:'youtube',kind:'song',title:'Catalog title',artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,version:'',channel:null};
 const response=(body:object,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
 const media=(url=`https://rr1---fixture.googlevideo.com/videoplayback?expire=${Math.floor(Date.now()/1000)+300}&id=synthetic`)=>({videoId:video.id,url,format:'m4a',formatId:'140',expiresAt:Number(new URL(url).searchParams.get('expire')),ttlMs:60000,version:'2026.12.12'});
@@ -42,5 +42,14 @@ describe('YouTube nativo con registro de autorización',()=>{
   expect(()=>setYoutubeAuthorizations([{...video,id:'not-a-video-id'}])).toThrow('no es válido');
   setYoutubeAuthorizations([video]);expect(authorizedYoutubeTrack(result)).toBeDefined();
   clearYoutubeAuthorizations();expect(authorizedYoutubeTrack(result)).toBeUndefined();
+ });
+
+ it('descarta una respuesta tardía cuando el registro se revoca durante la resolución',async()=>{
+  setYoutubeAuthorizations([video]);const track=authorizedYoutubeTrack(result)!;
+  let complete!:(response:Response)=>void;
+  vi.stubGlobal('fetch',vi.fn(()=>new Promise<Response>(resolve=>{complete=resolve;})));
+  const pending=resolveAuthorizedYoutube(track,signal());
+  clearYoutubeAuthorizations();complete(response(media()));
+  await expect(pending).rejects.toThrow('se revocó durante la resolución');
  });
 });

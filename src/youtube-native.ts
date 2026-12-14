@@ -2,28 +2,30 @@ import {clean,matches,record,type SearchMode,type Track} from './model';
 import {validVideoId,type MusicResult} from './youtube-catalog';
 
 export interface AuthorizedYoutubeVideo {
- id:string;title:string;artist:string;album:string;duration:number;evidence:string;
+ id:string;title:string;artist:string;album:string;duration:number;
 }
 
 const sources=new Map<string,AuthorizedYoutubeVideo>();
 const cache=new Map<string,{url:string;deadline:number}>();
 const registryError='El registro local de videos autorizados no es válido.';
+let authorizationRevision=0;
 
 function parseSource(value:unknown):AuthorizedYoutubeVideo|undefined{
- const r=record(value),id=r.id,title=clean(r.title),artist=clean(r.artist),album=clean(r.album),duration=r.duration,evidence=r.evidence;
- if(!validVideoId(id)||!title||!artist||typeof duration!=='number'||!Number.isFinite(duration)||duration<=0||duration>86400||typeof evidence!=='string'||evidence.length>2048)return;
- try{const u=new URL(evidence);if(u.protocol!=='https:'||!u.hostname||u.username||u.password||u.hash)return;}catch{return;}
- return {id,title,artist,album,duration,evidence};
+ const r=record(value),id=r.id,title=clean(r.title),artist=clean(r.artist),album=clean(r.album),duration=r.duration;
+ if(Object.keys(r).some(key=>!['id','title','artist','album','duration'].includes(key))||
+    !validVideoId(id)||!title||!artist||typeof r.album!=='string'||
+    typeof duration!=='number'||!Number.isSafeInteger(duration)||duration<=0||duration>86400)return;
+ return {id,title,artist,album,duration};
 }
 
 export function setYoutubeAuthorizations(values:unknown){
  if(!Array.isArray(values)||values.length>100)throw Error(registryError);
  const next=new Map<string,AuthorizedYoutubeVideo>();
  for(const value of values){const source=parseSource(value);if(!source||next.has(source.id))throw Error(registryError);next.set(source.id,source);}
- sources.clear();cache.clear();for(const [id,source] of next)sources.set(id,source);
+ authorizationRevision++;sources.clear();cache.clear();for(const [id,source] of next)sources.set(id,source);
 }
 
-export function clearYoutubeAuthorizations(){sources.clear();cache.clear();}
+export function clearYoutubeAuthorizations(){authorizationRevision++;sources.clear();cache.clear();}
 export const youtubeAuthorizations=()=>[...sources.values()];
 export const youtubeAuthorization=(id:string)=>sources.get(id);
 
@@ -58,13 +60,15 @@ function approvedMediaUrl(value:unknown,expiresAt:unknown){
 export function invalidateYoutubeAudio(id:string){cache.delete(id);}
 
 export async function resolveAuthorizedYoutube(track:Track,signal:AbortSignal){
- signal.throwIfAborted();
+ signal.throwIfAborted();const revision=authorizationRevision;
  if(!accredited(track))throw Error('Video de YouTube no registrado o registro desconectado.');
  const cached=cache.get(track.remoteId);
  if(cached&&cached.deadline>performance.now()+500)return cached.url;
  cache.delete(track.remoteId);
  const requestSignal=AbortSignal.any([signal,AbortSignal.timeout(12000)]);
  const response=await fetch('/api/authorized-resolver',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({youtubeId:track.remoteId}),signal:requestSignal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ signal.throwIfAborted();
+ if(revision!==authorizationRevision||!accredited(track))throw Error('La autorización de YouTube se revocó durante la resolución.');
  if(!response.ok){
   let errorData:Record<string,unknown>={};try{errorData=record(await response.json());}catch{/* non-JSON error */}
   const reason=typeof errorData.error==='string'?errorData.error:'';
@@ -74,6 +78,7 @@ export async function resolveAuthorizedYoutube(track:Track,signal:AbortSignal){
  let data:Record<string,unknown>;
  try{data=record(await response.json());}catch{throw Error('El resolver devolvió una respuesta no válida.');}
  signal.throwIfAborted();
+ if(revision!==authorizationRevision||!accredited(track))throw Error('La autorización de YouTube se revocó durante la resolución.');
  const url=approvedMediaUrl(data.url,data.expiresAt),ttl=data.ttlMs,format=data.format,formatId=data.formatId;
  if(data.videoId!==track.remoteId||!url||(format!=='m4a'&&format!=='aac')||typeof formatId!=='string'||!formatId||typeof ttl!=='number'||!Number.isFinite(ttl)||ttl<=2000||ttl>60000||data.version!=='2026.12.12')throw Error('El resolver devolvió audio no aprobado o vencido.');
  cache.set(track.remoteId,{url,deadline:performance.now()+ttl-2000});
