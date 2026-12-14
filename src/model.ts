@@ -1,4 +1,4 @@
-export type ProviderId = 'local'|'audius'|'jamendo'|'direct'|'navidrome'|'resolver';
+export type ProviderId = 'local'|'audius'|'jamendo'|'direct'|'navidrome'|'resolver'|'youtube';
 export interface Track { id:string; source:ProviderId; remoteId:string; title:string; artist:string; album:string; duration:number; artwork?:string; stream?:string; license?:string; downloadable:boolean; full:boolean; isrc?:string; artistCredits?:string[]; localAvailable?:boolean; navidromeCoverId?:string; navidromeFormat?:string; }
 export interface AudioFile { trackId:string; key:string; backend:'opfs'|'idb'; size:number; mime:string; digest:string; blob?:Blob; }
 export interface Playlist { id:string; name:string; tracks:string[]; }

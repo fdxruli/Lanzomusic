@@ -22,7 +22,7 @@ export function associateRecording(result:MusicResult,candidate:SourceCandidate,
 type NoCapabilities={stream:false;offline:false;download:false;background:false};
 export type PlaybackAvailability =
  | {kind:'local';track:Track;permission:string;identity:'curated'|'owner';capabilities:{stream:false;offline:true;download:false;background:true}}
- | {kind:'remote';track:Track;permission:string;identity:'curated'|'owner';capabilities:{stream:true;offline:false;download:false;background:boolean}}
+ | {kind:'remote';track:Track;permission:string;identity:'curated'|'owner'|'authorized-video';capabilities:{stream:true;offline:false;download:false;background:boolean}}
  | {kind:'external'|'unavailable';reason:string;capabilities:NoCapabilities};
 const none={stream:false,offline:false,download:false,background:false} as const;
 export function resolveRecording(result:MusicResult,candidates:readonly SourceCandidate[],online:boolean,bindings:readonly RecordingBinding[]=recordingBindings()):PlaybackAvailability{

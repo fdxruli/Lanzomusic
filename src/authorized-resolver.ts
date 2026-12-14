@@ -1,4 +1,5 @@
 import {matches,record,type Track,type SearchMode} from './model';
+import {clearYoutubeAuthorizations,setYoutubeAuthorizations} from './youtube-native';
 const registry=[
   {
     "id": "goldberg-01",
@@ -33,19 +34,23 @@ export function resolverAllowed(host:string){return host==='localhost'||host==='
 let enabled=false,epoch=0;
 const cache=new Map<string,{url:string;deadline:number}>();
 export const resolverEnabled=()=>enabled;
-export function disconnectResolver(){enabled=false;epoch++;cache.clear();}
+export function disconnectResolver(){enabled=false;epoch++;cache.clear();clearYoutubeAuthorizations();}
 export function invalidateResolver(id:string){cache.delete(id);}
 async function request(body:object,signal:AbortSignal){
  const s=AbortSignal.any([signal,AbortSignal.timeout(12000)]);
  const response=await fetch('/api/authorized-resolver',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:s,credentials:'same-origin',cache:'no-store',redirect:'error'});
+ if(!response.ok){
+  let data:Record<string,unknown>={};try{data=record(await response.json());}catch{/* non-JSON error */}
+  throw Error('Resolución autorizada: '+(typeof data.error==='string'?data.error:'HTTP '+response.status));
+ }
  const data=record(await response.json());
- if(!response.ok)throw Error('Resolución autorizada: '+(typeof data.error==='string'?data.error:'HTTP '+response.status));
  signal.throwIfAborted();return data;
 }
 export async function connectResolver(signal:AbortSignal,host=location.hostname){
  if(!resolverAllowed(host))throw Error('Proveedor disponible únicamente en Preview autorizado.');
  const seq=++epoch,start=performance.now(),r=await request({action:'status'},signal);
  if(seq!==epoch||r.available!==true||r.version!=='2026.12.12'||r.stream!==true||r.download!==false)throw Error('Resolver no disponible.');
+ setYoutubeAuthorizations(Array.isArray(r.youtubeVideos)?r.youtubeVideos:[]);
  enabled=true;return {version:String(r.version),latency:Math.round(performance.now()-start)};
 }
 export async function searchResolver(q:string,signal:AbortSignal,mode:SearchMode='tracks'){
@@ -63,6 +68,7 @@ export async function resolveAuthorized(t:Track,signal:AbortSignal){
  if(cached&&cached.deadline>performance.now())return cached.url;
  cache.delete(t.id);
  const r=await request({id:t.remoteId},signal);
+ // The resolver can be disconnected while the request is in flight; do not cache its late response.
  if(!enabled||seq!==epoch)throw Error('Proveedor desconectado.');
  const source=registry.find(s=>s.id===t.remoteId);
  if(!source||r.id!==source.id||r.url!==source.url||r.format!=='mp3'||r.version!=='2026.12.12'||typeof r.ttlMs!=='number'||!Number.isFinite(r.ttlMs)||r.ttlMs<=0||r.ttlMs>60000)throw Error('Respuesta multimedia no autorizada.');

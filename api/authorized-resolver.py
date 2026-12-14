@@ -1,6 +1,7 @@
-"""Preview-only metadata resolver. Never downloads or proxies audio."""
+"""Preview-only resolver for registered audio streams. Never downloads or proxies audio."""
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -8,7 +9,8 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler
 from importlib.metadata import version
-from urllib.parse import unquote, urlsplit
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 VERSION = "2026.12.12"
 SOURCES = {
@@ -38,6 +40,9 @@ SOURCES = {
   }
 }
 TTL = 60
+YOUTUBE_TTL = 60
+YOUTUBE_IDS = re.compile(r"^[A-Za-z0-9_-]{11}$")
+YOUTUBE_REGISTRY_PATH = Path(__file__).resolve().parents[1] / ".vercel" / "youtube-authorizations.json"
 LOCK = threading.Lock()
 RATE_LOCK = threading.Lock()
 REQUESTS = deque()
@@ -46,6 +51,108 @@ BRANCH = "fix/lm-playback-002"
 ALIAS = "lanzo-music-git-fix-lm-playback-002-fdxrulis-projects.vercel.app"
 UA = "LanzoMusic/0.2 (authorized CC0 audio pilot; https://github.com/fdxruli/Lanzomusic)"
 WORKER = "import json\nimport sys\nimport urllib.request\nfrom urllib.parse import unquote, urlsplit\nfrom yt_dlp import YoutubeDL\nfrom yt_dlp.networking.common import Response\nfrom yt_dlp.networking.exceptions import RequestError\n\nurl, ua = sys.argv[1:]\nexpected = urlsplit(url)\n\nclass NoRedirect(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        return None\n\n# No inherited proxy settings; redirects and every non-registered request are rejected.\nopener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())\nopened = []\nclass RestrictedYDL(YoutubeDL):\n    def urlopen(self, req):\n        target = req if isinstance(req, str) else req.url\n        p = urlsplit(target)\n        if (p.scheme != \"https\" or p.netloc != \"upload.wikimedia.org\"\n                or p.query or p.fragment or unquote(p.path) != unquote(expected.path)\n                or getattr(req, \"method\", \"GET\") != \"GET\"):\n            raise RequestError(\"Unregistered transport\")\n        try:\n            res = opener.open(urllib.request.Request(url, headers={\n                \"User-Agent\": ua, \"Accept-Encoding\": \"identity\",\n                \"Range\": \"bytes=0-1023\"\n            }), timeout=5)\n        except Exception as exc:\n            raise RequestError(\"Authorized source unavailable\", cause=exc) from None\n        if res.status not in (200,206) or res.headers.get_content_type() not in (\"audio/mpeg\",\"audio/mp3\",\"audio/x-mpeg\"):\n            res.close()\n            raise RequestError(\"Unexpected media type\")\n        opened.append(res)\n        # GenericIE detects direct audio from Content-Type. Only a bounded Range\n        # request is opened; no output file or transcoding is produced.\n        return Response(res, url, dict(res.headers.items()), res.status)\n\nopts = {\"quiet\": True, \"no_warnings\": True, \"skip_download\": True,\n        \"noplaylist\": True, \"cachedir\": False, \"socket_timeout\": 5,\n        \"extractor_retries\": 0, \"retries\": 0, \"allowed_extractors\": [\"generic\"]}\ntry:\n    with RestrictedYDL(opts) as ydl:\n        info = ydl.extract_info(url, download=False, ie_key=\"Generic\")\n        print(json.dumps({k: info.get(k) for k in (\"url\",\"ext\",\"extractor_key\",\"direct\")}))\nfinally:\n    for res in opened:\n        res.close()\n"
+YOUTUBE_WORKER = "import json\nimport re\nimport sys\nfrom urllib.parse import urlsplit\nfrom yt_dlp import YoutubeDL\nfrom yt_dlp.networking.exceptions import RequestError\n\nvideo_id = sys.argv[1]\nif not re.fullmatch(r\"[A-Za-z0-9_-]{11}\", video_id):\n    raise SystemExit(2)\nweb_hosts = {\"youtube.com\", \"www.youtube.com\", \"music.youtube.com\", \"youtubei.googleapis.com\", \"youtube.googleapis.com\"}\n\nclass RegisteredYoutubeDL(YoutubeDL):\n    def urlopen(self, req):\n        target = req if isinstance(req, str) else req.url\n        method = getattr(req, \"method\", \"GET\").upper()\n        parsed = urlsplit(target)\n        host = (parsed.hostname or \"\").lower()\n        web_request = host in web_hosts and parsed.path.startswith(\"/\") and method in (\"GET\", \"POST\")\n        media_request = (host.endswith(\".googlevideo.com\") and parsed.path == \"/videoplayback\" and method == \"GET\")\n        if (parsed.scheme != \"https\" or parsed.username or parsed.password or parsed.port\n                or parsed.fragment or not (web_request or media_request)):\n            raise RequestError(\"Unregistered YouTube transport\")\n        return super().urlopen(req)\n\nopts = {\"quiet\": True, \"no_warnings\": True, \"skip_download\": True,\n        \"noplaylist\": True, \"cachedir\": False, \"ignoreconfig\": True,\n        \"socket_timeout\": 5, \"extractor_retries\": 0, \"retries\": 0,\n        \"allowed_extractors\": [\"youtube\"],\n        \"format\": \"140/bestaudio[ext=m4a]/bestaudio[ext=aac]\"}\nwith RegisteredYoutubeDL(opts) as ydl:\n    info = ydl.extract_info(\"https://www.youtube.com/watch?v=\" + video_id, download=False, ie_key=\"Youtube\")\n    print(json.dumps({k: info.get(k) for k in (\"url\", \"ext\", \"format_id\", \"acodec\", \"vcodec\", \"extractor_key\")}))\n"
+
+def load_youtube_sources(path=None):
+    registry_path = YOUTUBE_REGISTRY_PATH if path is None else Path(path)
+    try:
+        raw = json.loads(registry_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise ResolverError(503, "INVALID_YOUTUBE_REGISTRY") from None
+    if (not isinstance(raw, dict) or set(raw) != {"videos"} or not isinstance(raw["videos"], list)
+            or len(raw["videos"]) > 100):
+        raise ResolverError(503, "INVALID_YOUTUBE_REGISTRY")
+    sources = {}
+    for item in raw["videos"]:
+        if not isinstance(item, dict) or set(item) != {"id", "title", "artist", "album", "duration", "evidence"}:
+            raise ResolverError(503, "INVALID_YOUTUBE_REGISTRY")
+        video_id, title, artist, album, duration, evidence = (item[k] for k in ("id", "title", "artist", "album", "duration", "evidence"))
+        try:
+            evidence_url = urlsplit(evidence) if isinstance(evidence, str) else None
+            duration_ok = isinstance(duration, (int, float)) and not isinstance(duration, bool) and 0 < duration <= 86400
+        except (TypeError, ValueError):
+            raise ResolverError(503, "INVALID_YOUTUBE_REGISTRY") from None
+        if (not isinstance(video_id, str) or not YOUTUBE_IDS.fullmatch(video_id) or video_id in sources
+                or not isinstance(title, str) or not title.strip() or len(title) > 240
+                or not isinstance(artist, str) or not artist.strip() or len(artist) > 240
+                or not isinstance(album, str) or len(album) > 240 or not duration_ok
+                or not evidence_url or evidence_url.scheme != "https" or not evidence_url.hostname
+                or evidence_url.username or evidence_url.password or evidence_url.fragment or len(evidence) > 2048):
+            raise ResolverError(503, "INVALID_YOUTUBE_REGISTRY")
+        sources[video_id] = {"id": video_id, "title": title.strip(), "artist": artist.strip(),
+                             "album": album.strip(), "duration": duration, "evidence": evidence}
+    return sources
+
+def youtube_resource(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower()
+        expires = int(parse_qs(parsed.query).get("expire", [""])[0])
+        if (parsed.scheme != "https" or not (host == "googlevideo.com" or host.endswith(".googlevideo.com"))
+                or parsed.username or parsed.password or parsed.port or parsed.path != "/videoplayback"
+                or parsed.fragment or not parsed.query):
+            return None
+        return expires
+    except (TypeError, ValueError, IndexError):
+        return None
+
+def resolve_youtube(video_id):
+    if not isinstance(video_id, str) or not YOUTUBE_IDS.fullmatch(video_id):
+        raise ResolverError(400, "INVALID_VIDEO_ID")
+    sources = load_youtube_sources()
+    if video_id not in sources:
+        raise ResolverError(404, "YOUTUBE_VIDEO_NOT_REGISTERED")
+    rate_limit()
+    started = time.monotonic()
+    if not LOCK.acquire(timeout=1):
+        raise ResolverError(429, "RESOLVER_BUSY")
+    cache_id = "youtube:" + video_id
+    try:
+        cached = CACHE.get(cache_id)
+        now = time.monotonic()
+        if cached and cached["deadline"] > now:
+            return {**cached["value"], "ttlMs": max(1, int((cached["deadline"] - now) * 1000)),
+                    "cached": True, "resolutionMs": round((now - started) * 1000)}
+        CACHE.pop(cache_id, None)
+        if version("yt-dlp") != VERSION:
+            raise ResolverError(503, "VERSION_MISMATCH")
+        cmd = [sys.executable, "-c", YOUTUBE_WORKER, video_id]
+        child_env = {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR") if key in os.environ}
+        child_env.update(PYTHONPATH=os.pathsep.join(sys.path), PYTHONNOUSERSITE="1", HOME=os.environ.get("TEMP", "/tmp"))
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=9, check=False, env=child_env)
+        except subprocess.TimeoutExpired:
+            raise ResolverError(504, "RESOLUTION_TIMEOUT") from None
+        if result.returncode != 0 or len(result.stdout) > 262144:
+            raise ResolverError(502, "YOUTUBE_UNAVAILABLE")
+        try:
+            info = json.loads(result.stdout)
+        except (TypeError, ValueError):
+            raise ResolverError(502, "INVALID_RESOLUTION") from None
+        if not isinstance(info, dict):
+            raise ResolverError(502, "INVALID_RESOLUTION")
+        ext, audio_codec = info.get("ext"), info.get("acodec")
+        if (info.get("extractor_key") != "Youtube"
+                or info.get("vcodec") != "none" or ext not in ("m4a", "aac")
+                or not isinstance(audio_codec, str) or not audio_codec.lower().startswith(("mp4a", "aac"))
+                or not isinstance(info.get("format_id"), str)):
+            raise ResolverError(502, "NO_COMPATIBLE_AUDIO")
+        expires = youtube_resource(info.get("url"))
+        remaining = expires - int(time.time()) - 10 if expires else 0
+        ttl_ms = min(YOUTUBE_TTL * 1000, remaining * 1000)
+        if ttl_ms <= 0:
+            raise ResolverError(410, "YOUTUBE_RESOURCE_EXPIRED")
+        value = {"videoId": video_id, "url": info["url"], "format": ext,
+                 "formatId": info["format_id"], "expiresAt": expires, "version": VERSION}
+        CACHE[cache_id] = {"value": value, "deadline": time.monotonic() + ttl_ms / 1000}
+        return {**value, "ttlMs": ttl_ms, "cached": False,
+                "resolutionMs": round((time.monotonic() - started) * 1000)}
+    finally:
+        LOCK.release()
 
 class ResolverError(Exception):
     def __init__(self, status, code):
@@ -161,12 +268,18 @@ class handler(BaseHTTPRequestHandler):
             if body == {"action": "status"}:
                 if version("yt-dlp") != VERSION:
                     raise ResolverError(503, "VERSION_MISMATCH")
+                youtube_videos = list(load_youtube_sources().values())
                 self.reply(200, {"version": VERSION, "available": True, "sources": len(SOURCES),
-                                 "download": False, "stream": True})
+                                 "download": False, "stream": True, "youtubeVideos": youtube_videos})
                 return
-            if not isinstance(body, dict) or set(body) != {"id"}:
+            if not isinstance(body, dict):
                 raise ResolverError(400, "INVALID_REQUEST")
-            self.reply(200, resolve(body["id"]))
+            if set(body) == {"youtubeId"}:
+                self.reply(200, resolve_youtube(body["youtubeId"]))
+            elif set(body) == {"id"}:
+                self.reply(200, resolve(body["id"]))
+            else:
+                raise ResolverError(400, "INVALID_REQUEST")
         except ResolverError as exc:
             self.reply(exc.status, {"error": exc.code})
         except (ValueError, TypeError):

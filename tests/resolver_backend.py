@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import subprocess
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -44,6 +46,52 @@ class Tests(unittest.TestCase):
             with self.assertRaises(m.ResolverError) as e:
                 m.resolve("goldberg-01")
             self.assertEqual(e.exception.status,504)
+
+    def test_registered_youtube_uses_aac_resource_and_short_cache(self):
+        video_id = "azI6hwG-bzY"
+        expires = int(time.time()) + 300
+        url = f"https://rr1---fixture.googlevideo.com/videoplayback?expire={expires}&id=synthetic"
+        source = {"id":video_id,"title":"Synthetic recording","artist":"Fixture artist",
+                  "album":"Fixture album","duration":6,"evidence":"https://example.org/permission"}
+        with tempfile.TemporaryDirectory() as directory:
+            registry = Path(directory) / "youtube-authorizations.json"
+            registry.write_text(json.dumps({"videos":[source]}), encoding="utf-8")
+            good = subprocess.CompletedProcess([],0,json.dumps({"url":url,"ext":"m4a","format_id":"140",
+                "acodec":"mp4a.40.2","vcodec":"none","extractor_key":"Youtube"}),"")
+            with patch.object(m,"YOUTUBE_REGISTRY_PATH",registry), patch.object(m,"version",return_value=m.VERSION), patch.object(m.subprocess,"run",return_value=good) as run:
+                result = m.resolve_youtube(video_id)
+                self.assertEqual(result["formatId"],"140")
+                self.assertEqual(result["format"],"m4a")
+                self.assertLessEqual(result["ttlMs"],60000)
+                self.assertTrue(m.resolve_youtube(video_id)["cached"])
+                self.assertEqual(run.call_count,1)
+                self.assertEqual(run.call_args.args[0][-1],video_id)
+                self.assertNotIn("VERCEL_OIDC_TOKEN",run.call_args.kwargs["env"])
+                self.assertNotIn("HTTP_PROXY",run.call_args.kwargs["env"])
+
+    def test_youtube_registry_rejects_unlisted_ids_bad_urls_and_expiry(self):
+        video_id = "azI6hwG-bzY"
+        source = {"id":video_id,"title":"Synthetic recording","artist":"Fixture artist",
+                  "album":"Fixture album","duration":6,"evidence":"https://example.org/permission"}
+        with tempfile.TemporaryDirectory() as directory:
+            registry = Path(directory) / "youtube-authorizations.json"
+            registry.write_text(json.dumps({"videos":[source]}), encoding="utf-8")
+            with patch.object(m,"YOUTUBE_REGISTRY_PATH",registry):
+                with self.assertRaises(m.ResolverError) as missing:
+                    m.resolve_youtube("bbbbbbbbbbb")
+                self.assertEqual(missing.exception.status,404)
+                registry.write_text(json.dumps({"videos":[{**source,"evidence":"http://example.org/permission"}]}), encoding="utf-8")
+                with self.assertRaises(m.ResolverError) as invalid:
+                    m.load_youtube_sources()
+                self.assertEqual(invalid.exception.code,"INVALID_YOUTUBE_REGISTRY")
+                registry.write_text(json.dumps({"videos":[source]}), encoding="utf-8")
+                expired = f"https://rr1---fixture.googlevideo.com/videoplayback?expire={int(time.time())-1}"
+                result = subprocess.CompletedProcess([],0,json.dumps({"url":expired,"ext":"m4a","format_id":"140",
+                    "acodec":"mp4a.40.2","vcodec":"none","extractor_key":"Youtube"}),"")
+                with patch.object(m,"version",return_value=m.VERSION), patch.object(m.subprocess,"run",return_value=result):
+                    with self.assertRaises(m.ResolverError) as expired_error:
+                        m.resolve_youtube(video_id)
+                    self.assertEqual(expired_error.exception.status,410)
 
 if __name__ == "__main__":
     unittest.main()
