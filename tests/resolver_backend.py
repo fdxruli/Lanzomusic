@@ -126,6 +126,20 @@ class Tests(unittest.TestCase):
                     m.load_youtube_sources()
                 self.assertEqual(invalid.exception.code,"INVALID_YOUTUBE_REGISTRY")
 
+    def test_youtube_failure_diagnostics_are_bounded(self):
+        cases = [
+            ("ERROR: Sign in to confirm you're not a bot", (403, "YOUTUBE_ACCESS_REJECTED")),
+            ("HTTP Error 429", (403, "YOUTUBE_ACCESS_REJECTED")),
+            ("Unregistered YouTube transport", (502, "YOUTUBE_TRANSPORT_REJECTED")),
+            ("Requested format is not available", (502, "NO_COMPATIBLE_AUDIO")),
+            ("ModuleNotFoundError: No module named 'yt_dlp'", (503, "YOUTUBE_WORKER_ERROR")),
+            ("SSL: certificate verify failed", (502, "YOUTUBE_NETWORK_ERROR")),
+            ("Video unavailable", (502, "YOUTUBE_VIDEO_UNAVAILABLE")),
+            ("https://example.invalid/?secret=private", (502, "YOUTUBE_UNAVAILABLE")),
+        ]
+        for stderr, expected in cases:
+            self.assertEqual(m.classify_youtube_failure(stderr), expected)
+
     def test_personal_mode_is_explicit_and_preview_scoped(self):
         flag = {m.PERSONAL_YOUTUBE_ENV:"1"}
         self.assertFalse(m.personal_youtube_enabled({}))

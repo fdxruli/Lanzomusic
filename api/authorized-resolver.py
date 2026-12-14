@@ -136,6 +136,24 @@ def personal_youtube_enabled(env=None):
     # Only a loopback development adapter may opt in; the HTTP guard stays unchanged.
     return not env.get("VERCEL") and env.get("VERCEL_ENV") in (None, "development")
 
+def classify_youtube_failure(stderr):
+    # Only fixed diagnostic codes leave the backend; raw stderr may contain URLs.
+    message = (stderr or "").lower()
+    if "unregistered youtube transport" in message:
+        return 502, "YOUTUBE_TRANSPORT_REJECTED"
+    if re.search(r"sign in|log in|login required|confirm you.re not a bot|captcha|http(?: error| status)? (?:401|403|429|451)\b|not available in your country|age.restricted|private video|members.only", message):
+        return 403, "YOUTUBE_ACCESS_REJECTED"
+    if "requested format is not available" in message or "no video formats found" in message:
+        return 502, "NO_COMPATIBLE_AUDIO"
+    if re.search(r"modulenotfounderror|importerror|no module named|permissionerror|filenotfounderror", message):
+        return 503, "YOUTUBE_WORKER_ERROR"
+    if re.search(r"certificate verify failed|sslerror|connection refused|network is unreachable|temporary failure in name resolution|timed out|unable to download webpage|unable to download api page", message):
+        return 502, "YOUTUBE_NETWORK_ERROR"
+    if "video unavailable" in message or "this video is unavailable" in message:
+        return 502, "YOUTUBE_VIDEO_UNAVAILABLE"
+    return 502, "YOUTUBE_UNAVAILABLE"
+
+
 def resolve_youtube(video_id):
     if not isinstance(video_id, str) or not YOUTUBE_IDS.fullmatch(video_id):
         raise ResolverError(400, "INVALID_VIDEO_ID")
@@ -166,8 +184,12 @@ def resolve_youtube(video_id):
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=9, check=False, env=child_env)
         except subprocess.TimeoutExpired:
             raise ResolverError(504, "RESOLUTION_TIMEOUT") from None
-        if result.returncode != 0 or len(result.stdout) > 262144:
-            raise ResolverError(502, "YOUTUBE_UNAVAILABLE")
+        if result.returncode != 0:
+            status, code = classify_youtube_failure(result.stderr)
+            print("LM_YOUTUBE_RESOLVER " + json.dumps({"code": code, "status": status, "exitCode": result.returncode, "latencyMs": round((time.monotonic() - started) * 1000)}), flush=True)
+            raise ResolverError(status, code)
+        if len(result.stdout) > 262144:
+            raise ResolverError(502, "INVALID_RESOLUTION")
         try:
             info = json.loads(result.stdout)
         except (TypeError, ValueError):
