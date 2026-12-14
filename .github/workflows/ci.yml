@@ -62,6 +62,24 @@ jobs:
           LM_LIVE_CATALOG_TESTS: '1'
           INNERTUBE_ACCESS_AUTHORIZED: ${{ vars.INNERTUBE_ACCESS_AUTHORIZED }}
         run: npm run e2e -- e2e/catalog-live.spec.ts --project=desktop
+      - name: Navidrome official demo connectivity (PR 5, bounded read-only probe)
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 5 && !cancelled() }}
+        continue-on-error: true
+        run: node tests/navidrome-live.mjs
+      - name: Authorized resolver backend tests
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lanzo-resolver"
+          "$RUNNER_TEMP/lanzo-resolver/bin/python" -m pip install --disable-pip-version-check -r requirements.txt
+          "$RUNNER_TEMP/lanzo-resolver/bin/python" tests/resolver_backend.py
+      - name: Authorized CC0 real playback (live, independent evidence)
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 5 && !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/lanzo-resolver/bin/python" tests/resolver_live_server.py &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in 1 2 3 4 5; do curl -s http://127.0.0.1:4181/ >/dev/null && break; sleep 1; done
+          LM_RESOLVER_LIVE=1 npm run e2e -- e2e/resolver-live.spec.ts --project=desktop
       - name: Audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --audit-level=high

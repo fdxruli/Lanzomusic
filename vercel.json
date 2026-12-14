@@ -12,7 +12,7 @@
         },
         {
           "key": "Referrer-Policy",
-          "value": "no-referrer"
+          "value": "strict-origin-when-cross-origin"
         },
         {
           "key": "X-Frame-Options",
@@ -20,7 +20,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; media-src 'self' https: blob:; connect-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src https://audiomack.com https://www.audiomack.com https://www.youtube.com; frame-ancestors 'none'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/ https://s.ytimg.com/yts/jsbin/; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; media-src 'self' https: blob:; connect-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src https://audiomack.com https://www.audiomack.com https://www.youtube.com; frame-ancestors 'none'; form-action 'self'"
         }
       ]
     }
@@ -33,6 +33,9 @@
   "functions": {
     "api/youtube-search.ts": {
       "supportsCancellation": true
+    },
+    "api/authorized-resolver.py": {
+      "maxDuration": 20
     }
   }
 }

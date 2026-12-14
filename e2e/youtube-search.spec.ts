@@ -17,7 +17,7 @@ test('catálogo integrado, filtros, sugerencias y error controlado (red simulada
  await expect(external.getByText('Mi Soldadita',{exact:true})).toBeVisible();await expect(external.getByText(/Umar Guzre/)).toHaveCount(0);
  await expect(external.getByRole('button',{name:/Descargar|Reproducir Mi Soldadita/})).toHaveCount(0);
  await external.getByRole('button',{name:'Más resultados de YouTube'}).click();await expect(external.getByText('No Discutamos',{exact:true})).toBeVisible();
- await external.getByRole('button',{name:'Abrir reproductor de YouTube'}).first().click();await expect(page.getByTitle('Reproductor oficial de youtube')).toHaveAttribute('src','https://www.youtube.com/embed/aaaaaaaaaaa');await page.getByRole('button',{name:'Cerrar reproductor externo'}).click();
+ await external.getByRole('button',{name:'Abrir reproductor de YouTube: Mi Soldadita'}).first().click();await expect(page.getByTitle('Reproductor oficial de youtube')).toHaveAttribute('src',/^https:\/\/www\.youtube\.com\/embed\/aaaaaaaaaaa\?enablejsapi=1&origin=/);await page.getByRole('button',{name:'Cerrar reproductor externo'}).click();
  await page.getByRole('button',{name:'Artistas',exact:true}).click();await expect(external.getByRole('link',{name:'Ver artista en YouTube Music'})).toBeVisible();
  await page.getByRole('button',{name:'Álbumes',exact:true}).click();await expect(external.getByRole('link',{name:'Ver álbum en YouTube Music'})).toBeVisible();
  await page.getByRole('button',{name:'Canciones',exact:true}).click();await expect(external.getByText('Mi Soldadita',{exact:true})).toBeVisible();
