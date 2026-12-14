@@ -10,10 +10,11 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
   {id:'azI6hwG-bzY',title:'Synthetic recording one',artist:'Fixture artist',album:'Fixture album',duration:6},
   {id:'bbC6hwG-bzY',title:'Synthetic recording two',artist:'Fixture artist',album:'Fixture album',duration:6}
  ];
+ let statusRequests=0;
  const items=[...videos.map((v,i)=>({id:v.id,provider:'youtube',kind:'song',title:'Catalog result '+(i+1),artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,artwork:null,channel:null})),{id:'ccccccccccc',provider:'youtube',kind:'song',title:'Catalog result unregistered',artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,artwork:null,channel:null}];
  await page.route('**/api/authorized-resolver',async route=>{
   const body=JSON.parse(route.request().postData()||'{}') as {action?:string;youtubeId?:string};
-  if(body.action==='status')return route.fulfill({json:{available:true,version:'2026.12.12',stream:true,download:false,youtubeVideos:videos}});
+  if(body.action==='status'){statusRequests++;return route.fulfill({json:{available:true,version:'2026.12.12',stream:true,download:false,youtubeVideos:videos}});}
   const video=videos.find(v=>v.id===body.youtubeId);
   if(!video)return route.fulfill({status:404,json:{error:'YOUTUBE_VIDEO_NOT_REGISTERED'}});
   const expires=Math.floor(Date.now()/1000)+1800;
@@ -31,8 +32,9 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
  });
  await page.goto('/');
  await page.getByRole('button',{name:'Ajustes',exact:true}).filter({visible:true}).click();
- await page.getByRole('button',{name:'Conectar resolver autorizado'}).click();
  await expect(page.getByText(/2 videos autorizados por ID/)).toBeVisible();
+ await expect(page.getByText(/Estado: Conectado/)).toBeVisible();
+ expect(statusRequests).toBe(1);
  await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
  const input=page.getByRole('textbox',{name:'Buscar música'});
  await input.fill('Catalog result');await page.locator('form.search').filter({has:input}).getByRole('button',{name:'Buscar',exact:true}).click();
