@@ -12,16 +12,22 @@ function ownerAuthorized(header:string){
  const secret=process.env.INNERTUBE_OWNER_TOKEN??'';
  return secret.length>=32&&header.length<=1024&&timingSafeEqual(digest(header),digest('Bearer '+secret));
 }
+export function personalPreviewAllowed(req:Request,env=process.env){
+ const u=new URL(req.url);
+ return env.LANZO_PERSONAL_YOUTUBE_ENABLED==='1'&&env.VERCEL_ENV==='preview'&&
+  env.VERCEL_GIT_COMMIT_REF==='fix/lm-playback-002'&&!!env.VERCEL_URL&&u.protocol==='https:'&&
+  (u.host===env.VERCEL_URL||u.host==='lanzo-music-git-fix-lm-playback-002-fdxrulis-projects.vercel.app');
+}
 export async function GET(req:Request):Promise<Response>{
  const site=req.headers.get('sec-fetch-site');
  if(site&&site!=='same-origin'&&site!=='none')return reply({error:'Origen no permitido.'},403);
  const auth=req.headers.get('authorization');
- const experimental=auth!==null;
+ const experimental=auth!==null,personal=!experimental&&personalPreviewAllowed(req);
  if(experimental){
   if(process.env.INNERTUBE_EXPERIMENTAL_ENABLED!=='1')return disabled('PROVIDER_DISABLED');
   if(!ownerAuthorized(auth))return reply({code:'OWNER_AUTH_REQUIRED',error:'Credencial privada del propietario inválida o no configurada.'},403);
- }else if(process.env.INNERTUBE_PUBLIC_ENABLED!=='1')return disabled('PROVIDER_DISABLED');
- if(!accessAuthorized())return disabled('ACCESS_NOT_AUTHORIZED');
+ }else if(!personal&&process.env.INNERTUBE_PUBLIC_ENABLED!=='1')return disabled('PROVIDER_DISABLED');
+ if(!personal&&!accessAuthorized())return disabled('ACCESS_NOT_AUTHORIZED');
  const url=new URL(req.url),q=(url.searchParams.get('q')??'').trim().replace(/\s+/g,' '),token=url.searchParams.get('pageToken'),mode=url.searchParams.get('mode')??'song';
  if(experimental&&token!==null)return reply({error:'La prueba privada admite solo la primera página.'},400);
  if(q.length<(mode==='suggestions'?3:2)||q.length>160||/[\u0000-\u001f\u007f]/.test(q)||!validMode(mode)||(token!==null&&(!validPageToken(token)||mode==='suggestions')))return reply({error:'Consulta musical inválida.'},400);
@@ -36,7 +42,7 @@ export async function GET(req:Request):Promise<Response>{
  const started=Date.now();
  const report=(code:string,status:number,providerStatus?:number)=>console.info('LM_YOUTUBE '+JSON.stringify({code,status,providerStatus,latencyMs:Date.now()-started,experimental}));
  try{
-  const page=await searchYoutubeCatalog(q,mode,token,AbortSignal.any([req.signal,AbortSignal.timeout(9000)]));
+  const page=await searchYoutubeCatalog(q,mode,token,AbortSignal.any([req.signal,AbortSignal.timeout(9000)]),personal);
   // Do not cache single-use continuation cursors.
   if(!experimental&&!token&&!page.nextPageToken){
    if(cache.size>=maxCache)cache.delete(cache.keys().next().value!);

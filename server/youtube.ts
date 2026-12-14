@@ -80,8 +80,8 @@ function providerError(e:unknown,transport:Transport,phase:'initialization'|'req
  if(phase==='processing')throw new YoutubeFailure(502,'PROCESSING_ERROR','No fue posible procesar la respuesta musical.',transport.httpStatus);
  throw new YoutubeFailure(502,'PROVIDER_ERROR','YouTube Music no respondió correctamente.',transport.httpStatus);
 }
-export async function searchYoutubeCatalog(query:string,mode:MusicMode,token:string|null,signal:AbortSignal):Promise<MusicPage>{
- if(!accessAuthorized())return disabled();
+export async function searchYoutubeCatalog(query:string,mode:MusicMode,token:string|null,signal:AbortSignal,personalPreview=false):Promise<MusicPage>{
+ if(!accessAuthorized()&&!personalPreview)return disabled();
  let transport:Transport={signal,denied:null};
  let phase:'initialization'|'request'|'processing'='initialization';
  try{

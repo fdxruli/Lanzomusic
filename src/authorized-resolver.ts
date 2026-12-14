@@ -50,7 +50,7 @@ export async function connectResolver(signal:AbortSignal,host=location.hostname)
  if(!resolverAllowed(host))throw Error('Proveedor disponible únicamente en Preview autorizado.');
  const seq=++epoch,start=performance.now(),r=await request({action:'status'},signal);
  if(seq!==epoch||r.available!==true||r.version!=='2026.12.12'||r.stream!==true||r.download!==false)throw Error('Resolver no disponible.');
- setYoutubeAuthorizations(Array.isArray(r.youtubeVideos)?r.youtubeVideos:[]);
+ setYoutubeAuthorizations(Array.isArray(r.youtubeVideos)?r.youtubeVideos:[],r.youtubePersonal===true);
  enabled=true;return {version:String(r.version),latency:Math.round(performance.now()-start)};
 }
 export async function searchResolver(q:string,signal:AbortSignal,mode:SearchMode='tracks'){

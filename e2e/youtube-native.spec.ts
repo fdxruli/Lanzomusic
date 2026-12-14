@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-test('registered YouTube videoIds resolve into the one native player and stay out of IndexedDB',async({page})=>{
+for(const personal of [false,true])test(`${personal?'Personal mode without registry':'Registered YouTube videoIds'} resolve into the one native player and stay out of IndexedDB`,async({page})=>{
  await page.addInitScript(()=>{
   const NativeAudio=window.Audio;
   window.Audio=new Proxy(NativeAudio,{construct(target,args){const audio=Reflect.construct(target,args) as HTMLAudioElement;(window as unknown as {qaAudio?:HTMLAudioElement}).qaAudio=audio;return audio;}});
@@ -14,7 +14,7 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
  const items=[...videos.map((v,i)=>({id:v.id,provider:'youtube',kind:'song',title:'Catalog result '+(i+1),artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,artwork:null,channel:null})),{id:'ccccccccccc',provider:'youtube',kind:'song',title:'Catalog result unregistered',artists:['Catalog artist'],album:'Catalog album',albumId:null,duration:6,artwork:null,channel:null}];
  await page.route('**/api/authorized-resolver',async route=>{
   const body=JSON.parse(route.request().postData()||'{}') as {action?:string;youtubeId?:string};
-  if(body.action==='status'){statusRequests++;return route.fulfill({json:{available:true,version:'2026.12.12',stream:true,download:false,youtubeVideos:videos}});}
+  if(body.action==='status'){statusRequests++;return route.fulfill({json:{available:true,version:'2026.12.12',stream:true,download:false,youtubeVideos:personal?[]:videos,youtubePersonal:personal}});}
   const video=videos.find(v=>v.id===body.youtubeId);
   if(!video)return route.fulfill({status:404,json:{error:'YOUTUBE_VIDEO_NOT_REGISTERED'}});
   const expires=Math.floor(Date.now()/1000)+1800;
@@ -32,7 +32,7 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
  });
  await page.goto('/');
  await page.getByRole('button',{name:'Ajustes',exact:true}).filter({visible:true}).click();
- await expect(page.getByText(/2 videos autorizados por ID/)).toBeVisible();
+ await expect(page.getByText(new RegExp((personal?0:2)+' videos autorizados por ID'))).toBeVisible();
  await expect(page.getByText(/Estado: Conectado/)).toBeVisible();
  expect(statusRequests).toBe(1);
  await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
@@ -44,7 +44,7 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
  const footer=page.locator('footer.player'),state=footer.locator('[data-playback-state]');
  await first.getByRole('button',{name:'Reproducir en Lanzo Music: Catalog result 1'}).click();
  await expect(state).toHaveAttribute('data-playback-state','playing');
- await expect(footer.getByText('Synthetic recording one',{exact:true})).toBeVisible();
+ await expect(footer.getByText(personal?'Catalog result 1':'Synthetic recording one',{exact:true})).toBeVisible();
  await expect(page.locator('iframe')).toHaveCount(0);
  expect(await page.evaluate(()=>((window as unknown as {qaAudio:HTMLAudioElement}).qaAudio.src))).toContain('googlevideo.com/videoplayback');
  const slider=footer.getByRole('slider',{name:'Posición de reproducción'});
@@ -53,14 +53,17 @@ test('registered YouTube videoIds resolve into the one native player and stay ou
  await slider.fill('2');await expect.poll(async()=>Number(await slider.inputValue())).toBeGreaterThanOrEqual(1.9);
  await footer.getByRole('button',{name:'Reproducir',exact:true}).click();await expect(state).toHaveAttribute('data-playback-state','playing');
  await footer.getByRole('button',{name:'Siguiente',exact:true}).click();
- await expect(footer.getByText('Synthetic recording two',{exact:true})).toBeVisible();await expect(state).toHaveAttribute('data-playback-state','playing');
+ await expect(footer.getByText(personal?'Catalog result 2':'Synthetic recording two',{exact:true})).toBeVisible();await expect(state).toHaveAttribute('data-playback-state','playing');
  await footer.getByRole('button',{name:'Anterior',exact:true}).click();
- await expect(footer.getByText('Synthetic recording one',{exact:true})).toBeVisible();
+ await expect(footer.getByText(personal?'Catalog result 1':'Synthetic recording one',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Abrir cola'}).click();
- await expect(page.getByRole('dialog',{name:'Cola musical'}).getByText(/Synthetic recording one/)).toBeVisible();
+ await expect(page.getByRole('dialog',{name:'Cola musical'}).getByText(personal?/Catalog result 1/:/Synthetic recording one/)).toBeVisible();
  const stored=await page.evaluate(()=>new Promise<{tracks:number;history:number;serialized:string}>((resolve,reject)=>{
   const request=indexedDB.open('lanzo-music');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction(['tracks','history','settings'],'readonly'),tracks=tx.objectStore('tracks').count(),history=tx.objectStore('history').count(),settings=tx.objectStore('settings').get('player');tx.oncomplete=()=>{const serialized=JSON.stringify(settings.result??{});db.close();resolve({tracks:tracks.result,history:history.result,serialized});};tx.onerror=()=>reject(tx.error);};
  }));
  expect(stored.tracks).toBe(0);expect(stored.history).toBe(0);expect(stored.serialized).not.toContain('googlevideo');expect(stored.serialized).not.toContain('azI6hwG-bzY');
- await expect(unlisted.getByRole('button',{name:/Abrir reproductor de YouTube/})).toBeVisible();
+ if(personal){
+  await expect(unlisted.getByRole('button',{name:/Reproducir en Lanzo Music/})).toBeVisible();
+  await expect(unlisted.getByRole('button',{name:/Abrir reproductor de YouTube/})).toHaveCount(0);
+ }else await expect(unlisted.getByRole('button',{name:/Abrir reproductor de YouTube/})).toBeVisible();
 });

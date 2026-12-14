@@ -1,4 +1,4 @@
-"""Preview-only resolver for registered audio streams. Never downloads or proxies audio."""
+"""Preview-only audio resolver. Never downloads or proxies audio."""
 import json
 import os
 import re
@@ -44,6 +44,7 @@ YOUTUBE_TTL = 60
 YOUTUBE_IDS = re.compile(r"^[A-Za-z0-9_-]{11}$")
 YOUTUBE_REGISTRY_PATH = Path(__file__).resolve().parents[1] / ".vercel" / "youtube-authorizations.json"
 YOUTUBE_REGISTRY_ENV = "LANZO_YOUTUBE_AUTHORIZATIONS_JSON"
+PERSONAL_YOUTUBE_ENV = "LANZO_PERSONAL_YOUTUBE_ENABLED"
 YOUTUBE_REGISTRY_MAX_BYTES = 65536
 LOCK = threading.Lock()
 RATE_LOCK = threading.Lock()
@@ -126,11 +127,20 @@ def youtube_resource(value):
     except (TypeError, ValueError, IndexError):
         return None
 
+def personal_youtube_enabled(env=None):
+    env = os.environ if env is None else env
+    if env.get(PERSONAL_YOUTUBE_ENV) != "1":
+        return False
+    if env.get("VERCEL_ENV") == "preview":
+        return env.get("VERCEL_GIT_COMMIT_REF") == BRANCH and bool(env.get("VERCEL_URL"))
+    # Only a loopback development adapter may opt in; the HTTP guard stays unchanged.
+    return not env.get("VERCEL") and env.get("VERCEL_ENV") in (None, "development")
+
 def resolve_youtube(video_id):
     if not isinstance(video_id, str) or not YOUTUBE_IDS.fullmatch(video_id):
         raise ResolverError(400, "INVALID_VIDEO_ID")
     sources = load_youtube_sources()
-    if video_id not in sources:
+    if video_id not in sources and not personal_youtube_enabled():
         raise ResolverError(404, "YOUTUBE_VIDEO_NOT_REGISTERED")
     rate_limit()
     started = time.monotonic()
@@ -138,8 +148,11 @@ def resolve_youtube(video_id):
         raise ResolverError(429, "RESOLVER_BUSY")
     cache_id = "youtube:" + video_id
     try:
-        cached = CACHE.get(cache_id)
         now = time.monotonic()
+        for key in list(CACHE):
+            if CACHE[key]["deadline"] <= now:
+                CACHE.pop(key, None)
+        cached = CACHE.get(cache_id)
         if cached and cached["deadline"] > now:
             return {**cached["value"], "ttlMs": max(1, int((cached["deadline"] - now) * 1000)),
                     "cached": True, "resolutionMs": round((now - started) * 1000)}
@@ -174,6 +187,8 @@ def resolve_youtube(video_id):
             raise ResolverError(410, "YOUTUBE_RESOURCE_EXPIRED")
         value = {"videoId": video_id, "url": info["url"], "format": ext,
                  "formatId": info["format_id"], "expiresAt": expires, "version": VERSION}
+        if len(CACHE) >= 100:
+            CACHE.pop(next(iter(CACHE)))
         CACHE[cache_id] = {"value": value, "deadline": time.monotonic() + ttl_ms / 1000}
         return {**value, "ttlMs": ttl_ms, "cached": False,
                 "resolutionMs": round((time.monotonic() - started) * 1000)}
@@ -295,7 +310,8 @@ class handler(BaseHTTPRequestHandler):
                 if version("yt-dlp") != VERSION:
                     raise ResolverError(503, "VERSION_MISMATCH")
                 self.reply(200, {"version": VERSION, "available": True, "sources": len(SOURCES),
-                                 "download": False, "stream": True, "youtubeVideos": public_youtube_sources()})
+                                 "download": False, "stream": True, "youtubeVideos": public_youtube_sources(),
+                                 "youtubePersonal": personal_youtube_enabled()})
                 return
             if not isinstance(body, dict):
                 raise ResolverError(400, "INVALID_REQUEST")

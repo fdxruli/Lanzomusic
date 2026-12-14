@@ -18,6 +18,19 @@ describe('YouTube nativo con registro de autorización',()=>{
   expect(authorizedYoutubeTrack({...result,kind:'artist'})).toBeUndefined();
  });
 
+ it('permite resultados sin registro únicamente en modo personal y se revoca al desconectar',async()=>{
+  expect(authorizedYoutubeTrack(result)).toBeUndefined();
+  setYoutubeAuthorizations([],true);
+  const track=authorizedYoutubeTrack(result)!;
+  expect(track).toMatchObject({remoteId:result.id,title:result.title,artist:'Catalog artist',downloadable:false});
+  expect(authorizedYoutubeTrack({...result,kind:'album'})).toBeUndefined();
+  expect(authorizedYoutubeTrack({...result,id:'invalid'})).toBeUndefined();
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(response(media())));
+  await expect(resolveAuthorizedYoutube(track,signal())).resolves.toContain('googlevideo.com/videoplayback');
+  clearYoutubeAuthorizations();
+  await expect(resolveAuthorizedYoutube(track,signal())).rejects.toThrow('no registrado');
+ });
+
  it('resuelve solo AAC/M4A en googlevideo y mantiene la URL en caché temporal de memoria',async()=>{
   setYoutubeAuthorizations([video]);const track=authorizedYoutubeTrack(result)!;
   const fn=vi.fn().mockResolvedValueOnce(response(media())).mockResolvedValueOnce(response(media('https://evil.example/audio.m4a')));

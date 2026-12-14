@@ -126,6 +126,27 @@ class Tests(unittest.TestCase):
                     m.load_youtube_sources()
                 self.assertEqual(invalid.exception.code,"INVALID_YOUTUBE_REGISTRY")
 
+    def test_personal_mode_is_explicit_and_preview_scoped(self):
+        flag = {m.PERSONAL_YOUTUBE_ENV:"1"}
+        self.assertFalse(m.personal_youtube_enabled({}))
+        self.assertFalse(m.personal_youtube_enabled({**flag,"VERCEL_ENV":"production"}))
+        self.assertFalse(m.personal_youtube_enabled({**flag,"VERCEL_ENV":"preview","VERCEL_GIT_COMMIT_REF":"other","VERCEL_URL":"test.vercel.app"}))
+        self.assertTrue(m.personal_youtube_enabled({**flag,"VERCEL_ENV":"preview","VERCEL_GIT_COMMIT_REF":m.BRANCH,"VERCEL_URL":"test.vercel.app"}))
+        self.assertTrue(m.personal_youtube_enabled(flag))
+        video_id = "bbbbbbbbbbb"
+        url = f"https://rr1---fixture.googlevideo.com/videoplayback?expire={int(time.time())+300}"
+        good = subprocess.CompletedProcess([],0,json.dumps({"url":url,"ext":"m4a","format_id":"140",
+            "acodec":"mp4a.40.2","vcodec":"none","extractor_key":"Youtube"}),"")
+        with patch.dict(os.environ,{**flag,"LANZO_YOUTUBE_AUTHORIZATIONS_JSON":'{"videos":[]}'},clear=True), patch.object(m,"version",return_value=m.VERSION), patch.object(m.subprocess,"run",return_value=good) as run:
+            self.assertEqual(m.resolve_youtube(video_id)["videoId"],video_id)
+            self.assertEqual(run.call_count,1)
+            with self.assertRaises(m.ResolverError):
+                m.resolve_youtube("invalid")
+            del os.environ[m.PERSONAL_YOUTUBE_ENV]
+            with self.assertRaises(m.ResolverError) as denied:
+                m.resolve_youtube(video_id)
+            self.assertEqual(denied.exception.status,404)
+
     def test_registry_rejects_non_integer_duration_and_unknown_fields(self):
         source = {"id":"azI6hwG-bzY","title":"Fixture recording","artist":"Fixture artist",
                   "album":"Fixture album","duration":6,"evidence":"https://example.org/permission"}

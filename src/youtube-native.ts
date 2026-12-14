@@ -8,7 +8,7 @@ export interface AuthorizedYoutubeVideo {
 const sources=new Map<string,AuthorizedYoutubeVideo>();
 const cache=new Map<string,{url:string;deadline:number}>();
 const registryError='El registro local de videos autorizados no es válido.';
-let authorizationRevision=0;
+let authorizationRevision=0,personalEnabled=false;
 
 function parseSource(value:unknown):AuthorizedYoutubeVideo|undefined{
  const r=record(value),id=r.id,title=clean(r.title),artist=clean(r.artist),album=clean(r.album),duration=r.duration;
@@ -18,14 +18,16 @@ function parseSource(value:unknown):AuthorizedYoutubeVideo|undefined{
  return {id,title,artist,album,duration};
 }
 
-export function setYoutubeAuthorizations(values:unknown){
+export function setYoutubeAuthorizations(values:unknown,personal=false){
  if(!Array.isArray(values)||values.length>100)throw Error(registryError);
  const next=new Map<string,AuthorizedYoutubeVideo>();
  for(const value of values){const source=parseSource(value);if(!source||next.has(source.id))throw Error(registryError);next.set(source.id,source);}
- authorizationRevision++;sources.clear();cache.clear();for(const [id,source] of next)sources.set(id,source);
+ authorizationRevision++;personalEnabled=personal;sources.clear();cache.clear();for(const [id,source] of next)sources.set(id,source);
 }
 
-export function clearYoutubeAuthorizations(){authorizationRevision++;sources.clear();cache.clear();}
+export function clearYoutubeAuthorizations(){authorizationRevision++;personalEnabled=false;sources.clear();cache.clear();}
+export const youtubePersonalEnabled=()=>personalEnabled;
+export const youtubeNativeEnabled=()=>personalEnabled||sources.size>0;
 export const youtubeAuthorizations=()=>[...sources.values()];
 export const youtubeAuthorization=(id:string)=>sources.get(id);
 
@@ -35,7 +37,13 @@ function makeTrack(source:AuthorizedYoutubeVideo,artwork?:string):Track{
 
 export function authorizedYoutubeTrack(result:MusicResult):Track|undefined{
  if(result.kind!=='song'&&result.kind!=='video')return;
- const source=sources.get(result.id);return source?makeTrack(source,result.artwork):undefined;
+ const source=sources.get(result.id);
+ if(source)return makeTrack(source,result.artwork);
+ if(!personalEnabled||!validVideoId(result.id))return;
+ const title=clean(result.title),artist=clean(result.artists.join(', '),clean(result.channel,'Artista no disponible'));
+ const duration=result.duration??0;
+ if(!title||!Number.isSafeInteger(duration)||duration<0||duration>86400)return;
+ return makeTrack({id:result.id,title,artist,album:clean(result.album),duration},result.artwork);
 }
 
 export function registeredYoutubeTracks(){return [...sources.values()].map(source=>makeTrack(source));}
@@ -46,7 +54,9 @@ export async function searchAuthorizedYoutube(query:string,signal:AbortSignal,mo
 
 function accredited(track:Track){
  const source=sources.get(track.remoteId);
- return !!source&&track.source==='youtube'&&track.id==='youtube:'+source.id&&track.title===source.title&&track.artist===source.artist&&track.album===source.album&&track.duration===source.duration&&!track.downloadable;
+ if(track.source!=='youtube'||!validVideoId(track.remoteId)||track.id!=='youtube:'+track.remoteId||track.downloadable)return false;
+ if(source)return track.title===source.title&&track.artist===source.artist&&track.album===source.album&&track.duration===source.duration;
+ return personalEnabled&&!!clean(track.title)&&!!clean(track.artist)&&Number.isSafeInteger(track.duration)&&track.duration>=0&&track.duration<=86400;
 }
 
 function approvedMediaUrl(value:unknown,expiresAt:unknown){
@@ -61,7 +71,7 @@ export function invalidateYoutubeAudio(id:string){cache.delete(id);}
 
 export async function resolveAuthorizedYoutube(track:Track,signal:AbortSignal){
  signal.throwIfAborted();const revision=authorizationRevision;
- if(!accredited(track))throw Error('Video de YouTube no registrado o registro desconectado.');
+ if(!accredited(track))throw Error('Video de YouTube no registrado o modo nativo desconectado.');
  const cached=cache.get(track.remoteId);
  if(cached&&cached.deadline>performance.now()+500)return cached.url;
  cache.delete(track.remoteId);
@@ -81,6 +91,8 @@ export async function resolveAuthorizedYoutube(track:Track,signal:AbortSignal){
  if(revision!==authorizationRevision||!accredited(track))throw Error('La autorización de YouTube se revocó durante la resolución.');
  const url=approvedMediaUrl(data.url,data.expiresAt),ttl=data.ttlMs,format=data.format,formatId=data.formatId;
  if(data.videoId!==track.remoteId||!url||(format!=='m4a'&&format!=='aac')||typeof formatId!=='string'||!formatId||typeof ttl!=='number'||!Number.isFinite(ttl)||ttl<=2000||ttl>60000||data.version!=='2026.12.12')throw Error('El resolver devolvió audio no aprobado o vencido.');
+ for(const [id,entry] of cache)if(entry.deadline<=performance.now())cache.delete(id);
+ if(cache.size>=100){const first=cache.keys().next().value;if(first!==undefined)cache.delete(first);}
  cache.set(track.remoteId,{url,deadline:performance.now()+ttl-2000});
  return url;
 }
