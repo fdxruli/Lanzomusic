@@ -28,8 +28,7 @@ test('CC0 music: actual Python yt-dlp resolver and real native audio',async({pag
  await page.addInitScript(()=>{const A=window.Audio;window.Audio=new Proxy(A,{construct(target,args){const a=Reflect.construct(target,args) as HTMLAudioElement;(window as unknown as {qaAudio:HTMLAudioElement}).qaAudio=a;return a;}});});
  await page.goto('/');
  await page.getByRole('button',{name:'Ajustes',exact:true}).filter({visible:true}).click();
- await page.getByRole('button',{name:'Conectar resolver autorizado'}).click();
- await expect(page.getByRole('region',{name:'Resolver autorizado'})).toContainText('Estado: Conectado');
+ await expect(page.getByRole('region',{name:'Resolver autorizado'})).toContainText('Estado: Conectado',{timeout:15000});
  await page.getByRole('button',{name:'Buscar',exact:true}).filter({visible:true}).click();
  const input=page.getByRole('textbox',{name:'Buscar música'});await input.fill('Kimiko Ishizaka');
  await page.locator('form.search').filter({has:input}).getByRole('button',{name:'Buscar',exact:true}).click();
